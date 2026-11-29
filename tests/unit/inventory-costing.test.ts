@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { expect, test } from "@jest/globals";
 
 import { Prisma } from "@prisma/client";
@@ -214,7 +215,6 @@ test("recent activity converts canonical movements and preserves historical amou
   );
 });
 
-
 test("weight labels split kilograms and grams without rounding or padding", () => {
   for (const [value, unit, expected] of [
     ["1.250000", "kg", "1 kg 250 g"],
@@ -229,7 +229,8 @@ test("weight labels split kilograms and grams without rounding or padding", () =
     ["999999999999.999999", "g", "999999999 kg 999.999999 g"],
     ["-1.25", "kg", "-1 kg 250 g"],
     ["-0.05", "kg", "-50 g"],
-  ]) assert.equal(supplyQuantityLabel(value, unit), expected);
+  ])
+    assert.equal(supplyQuantityLabel(value, unit), expected);
 });
 
 test("count, volume, and unfamiliar unit labels preserve their quantities and units", () => {
@@ -241,7 +242,8 @@ test("count, volume, and unfamiliar unit labels preserve their quantities and un
     ["1.500000", "large bottle (4L)", "1.5 large bottle (4L)"],
     ["-0.500000", "custom package", "-0.5 custom package"],
     ["1.500000", "", "1.5"],
-  ]) assert.equal(supplyQuantityLabel(value, unit), expected);
+  ])
+    assert.equal(supplyQuantityLabel(value, unit), expected);
 });
 
 test("weight labels leave numeric form values, fractional boxes, and costs exact", () => {
@@ -259,14 +261,21 @@ test("movement labels preserve legacy weights and the historical unit after edit
   for (const movement of [
     { itemName: "Bariis (Kg)", delta: new Prisma.Decimal("-0.5"), canonicalUnit: null },
     { itemName: "Bariis (Kg)", delta: new Prisma.Decimal("-500"), canonicalUnit: "GRAM" as const },
-    { itemName: "Bariis (g)", delta: new Prisma.Decimal("-500"), canonicalUnit: "GRAM" as const, supply: { unit: "kg" } },
+    {
+      itemName: "Bariis (g)",
+      delta: new Prisma.Decimal("-500"),
+      canonicalUnit: "GRAM" as const,
+      supply: { unit: "kg" },
+    },
     { itemName: "Bariis", delta: new Prisma.Decimal("-500"), canonicalUnit: "GRAM" as const },
   ]) {
     const display = supplyMovementDisplay(movement);
     assert.equal(supplyQuantityLabel(display.quantity, display.unit), "-500 g");
   }
   const display = supplyMovementDisplay({
-    itemName: "Cartons (Box)", delta: new Prisma.Decimal("-1.5"), canonicalUnit: "PIECE",
+    itemName: "Cartons (Box)",
+    delta: new Prisma.Decimal("-1.5"),
+    canonicalUnit: "PIECE",
   });
   assert.equal(supplyQuantityLabel(display.quantity, display.unit), "-1.5 Box");
 });

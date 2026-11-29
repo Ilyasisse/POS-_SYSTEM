@@ -240,7 +240,7 @@ for (const [name, get] of feeds) {
     assert.equal(products.length, 2);
     for (const product of products) {
       assert.deepEqual(
-        product.modifiers.map((modifier) => modifier.id),
+        Array.from(product.modifiers, (modifier) => modifier.id),
         ["milk", "sugar"],
       );
       assert.deepEqual(

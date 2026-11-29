@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "@jest/globals";
+import { afterEach, test } from "@jest/globals";
 import {
   getProductImagePath,
   getPublicProductImageUrl,
@@ -10,6 +10,21 @@ import {
 } from "../../src/lib/products/product-image-config";
 
 const host = "https://images.example.supabase.co";
+
+const imageEnvironmentKeys = [
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+  "NEXT_PUBLIC_PRODUCT_IMAGE_R2_BASE_URL",
+] as const;
+const originalImageEnvironment = new Map(
+  imageEnvironmentKeys.map((name) => [name, process.env[name]]),
+);
+afterEach(() => {
+  for (const [name, previous] of originalImageEnvironment) {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  }
+});
 
 test("extracts legacy signed and public paths, decoding URL characters exactly once", () => {
   for (const mode of ["sign", "public"]) {
@@ -122,18 +137,13 @@ test("the optimizer allowlist covers the configured Supabase bucket and R2 prefi
   assert.equal(PRODUCT_FALLBACK_IMAGE_PATH, "placeholder/product-fallback.webp");
 });
 
-test("resolves a mixed catalog and accepts R2 without Supabase credentials", (t) => {
+test("resolves a mixed catalog and accepts R2 without Supabase credentials", () => {
   const env = {
     NEXT_PUBLIC_SUPABASE_URL: host,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "public-test-key",
     NEXT_PUBLIC_PRODUCT_IMAGE_R2_BASE_URL: "https://photos.example.com/products/",
   };
   for (const [name, value] of Object.entries(env)) {
-    const previous = process.env[name];
-    t.after(() => {
-      if (previous === undefined) delete process.env[name];
-      else process.env[name] = previous;
-    });
     process.env[name] = value;
   }
 
