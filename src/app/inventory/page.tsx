@@ -13,7 +13,7 @@ import {
   supplyStockUnit,
 } from "@/lib/inventory/supply-units";
 import { prisma } from "@/lib/prisma";
-import { takeSupplyInventory } from "./actions";
+import { takeSuppliesInventory } from "./actions";
 import InventorySupplyPicker from "./InventorySupplyPicker";
 
 type StatusSummary = {
@@ -32,7 +32,9 @@ function addStatus(summary: StatusSummary, status: "OK" | "LOW" | "OUT") {
   }
 }
 
-export default async function InventoryPage({ searchParams }: {
+export default async function InventoryPage({
+  searchParams,
+}: {
   searchParams?: Promise<{ date?: string }>;
 }) {
   const selectedDate = resolveSupplyDateKey((await searchParams)?.date);
@@ -66,19 +68,21 @@ export default async function InventoryPage({ searchParams }: {
         take: 12,
         orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
       }),
-      prisma.inventoryMovement.count({ where: {
-        itemType: "Supply", supplyId: { not: null }, delta: { lt: 0 },
-        reason: "TAKEN", occurredAt: dateRange,
-      } }),
+      prisma.inventoryMovement.count({
+        where: {
+          itemType: "Supply",
+          supplyId: { not: null },
+          delta: { lt: 0 },
+          reason: "TAKEN",
+          occurredAt: dateRange,
+        },
+      }),
     ]),
   ]);
 
   const summary = supplies.reduce<StatusSummary>(
     (accumulator, supply) => {
-      addStatus(
-        accumulator,
-        getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold),
-      );
+      addStatus(accumulator, getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold));
       return accumulator;
     },
     { ok: 0, low: 0, out: 0 },
@@ -112,7 +116,11 @@ export default async function InventoryPage({ searchParams }: {
           </Link>
         </header>
 
-        <InventoryDateSelector key={`date-selector:${selectedDate}`} date={selectedDate} today={today} />
+        <InventoryDateSelector
+          key={`date-selector:${selectedDate}`}
+          date={selectedDate}
+          today={today}
+        />
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="border-border bg-card rounded-2xl border p-4 shadow-lg">
@@ -148,7 +156,7 @@ export default async function InventoryPage({ searchParams }: {
         <InventorySupplyPicker
           key={`supply-picker:${selectedDate}`}
           movementDate={selectedDate}
-          takeSupply={takeSupplyInventory}
+          takeSupplies={takeSuppliesInventory}
           canTake={hasPermission(user, PERMISSIONS.INVENTORY_MANAGE)}
           supplies={supplies.map((supply) => {
             const stockUnit = supplyStockUnit(supply);
@@ -161,10 +169,7 @@ export default async function InventoryPage({ searchParams }: {
               step: stockUnit.step,
               stockQty,
               stockQtyLabel: supplyQuantityLabel(stockQty, stockUnit.label),
-              status: getInventoryAlertStatus(
-                supply.stockQty,
-                supply.lowStockThreshold,
-              ),
+              status: getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold),
               hasUnitMapping: supply.canonicalUnit !== null,
             };
           })}

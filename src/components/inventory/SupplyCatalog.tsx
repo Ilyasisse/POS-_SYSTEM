@@ -26,11 +26,12 @@ export type CatalogSupply = {
   hasUnitMapping: boolean;
 };
 
-const stockFilters: ("ALL" | StockStatus)[] = ["ALL", "OK", "LOW", "OUT",];
+const stockFilters: ("ALL" | StockStatus)[] = ["ALL", "OK", "LOW", "OUT"];
 
 export default function SupplyCatalog<T extends CatalogSupply>({
   supplies,
-  selectedId,
+  selectedId = null,
+  selectedIds,
   pending = false,
   onSelect,
   canSelect = () => true,
@@ -40,7 +41,8 @@ export default function SupplyCatalog<T extends CatalogSupply>({
   initialFilter = "ALL",
 }: {
   supplies: T[];
-  selectedId: string | null;
+  selectedId?: string | null;
+  selectedIds?: readonly string[];
   pending?: boolean;
   onSelect?: (supply: T) => void;
   canSelect?: (supply: T) => boolean;
@@ -123,7 +125,9 @@ export default function SupplyCatalog<T extends CatalogSupply>({
       ) : (
         <div className="mt-2 grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {visibleSupplies.map((supply) => {
-            const isSelected = selectedId === supply.id;
+            const isSelected = selectedIds
+              ? selectedIds.includes(supply.id)
+              : selectedId === supply.id;
             return (
               <Card
                 key={supply.id}

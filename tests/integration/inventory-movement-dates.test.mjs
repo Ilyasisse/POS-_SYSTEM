@@ -44,7 +44,7 @@ const migration = readFileSync(
 const value = (v) =>
   v instanceof Prisma.Decimal ? v.toString() : v instanceof Date ? v.toISOString() : v;
 
-async function fixture({ omitContext = false, failMovement = false, actorId = "staff" } = {}) {
+async function fixture({ omitContext = false, failMovement = false, failMovementSupplyId, actorId = "staff", denyPermission = false, sendAlerts = async () => ({ attempted: 0 }), posthog = null, failRefresh = false } = {}) {
   const db = new PGlite();
   await db.exec(`
     CREATE TABLE "Staff" (id text PRIMARY KEY, "cafeteriaId" text NOT NULL);
@@ -82,7 +82,7 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
     const insert =
       (table) =>
       async ({ data }) => {
-        if (failMovement && table === "InventoryMovement")
+        if (table === "InventoryMovement" && (failMovement || data.supplyId === failMovementSupplyId))
           throw new Error("forced history failure");
         const row = { id: `row-${++seq}`, ...data };
         const keys = Object.keys(row);
@@ -166,14 +166,14 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
   const dependencies = {
     "@prisma/client": client,
     "@/lib/prisma": { prisma },
-    "next/cache": { revalidatePath(path) { refreshedPaths.push(path); } },
+    "next/cache": { revalidatePath(path) { refreshedPaths.push(path); if (failRefresh) throw new Error("forced refresh failure"); } },
     "@/lib/auth/permissions": { PERMISSIONS: { INVENTORY_MANAGE: "manage" } },
     "@/lib/auth/require-permission": {
-      requirePermission: async () => ({ id: actorId, role: "ADMIN" }),
+      requirePermission: async () => { if (denyPermission) throw new Error("Permission denied"); return { id: actorId, role: "ADMIN" }; },
     },
     "@/lib/inventory/inventory": {
       ...inventory,
-      sendInventoryAlerts: async () => ({ attempted: 0 }),
+      sendInventoryAlerts: sendAlerts,
     },
     "@/lib/inventory/supply-units": units,
     "@/lib/inventory/inventory-domain": domain,
@@ -185,7 +185,7 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
           configureSupplyCreationCafeteria: async () => {},
         }
       : context,
-    "@/lib/posthog-server": { getPostHogClient: () => null },
+    "@/lib/posthog-server": { getPostHogClient: () => posthog },
   };
   return {
     db,
@@ -469,6 +469,247 @@ test("a failed supply insert rolls back cafeteria context and allows a clean ret
     await f.db.exec('ALTER TABLE "InventorySupply" DROP CONSTRAINT reject_sugar');
     assert.equal((await f.createSupply(newSupplyForm())).ok, true);
     await assertNoCafeteriaContext(f.db);
+  } finally {
+    await f.db.close();
+  }
+});
+
+const pieceToken = units.supplyStockUnit({ unit: "bottle", canonicalUnit: "PIECE" }).token;
+const kgToken = units.supplyStockUnit({ unit: "kg", canonicalUnit: "GRAM" }).token;
+function batchForm(
+  items = [
+    { supplyId: "water", stockUnit: pieceToken, quantity: "2" },
+    { supplyId: "flour", stockUnit: kgToken, quantity: "0.5" },
+  ],
+  overrides = {},
+) {
+  return form({ items: JSON.stringify(items), note: "For morning service", ...overrides });
+}
+async function addBatchSupply(db) {
+  await db.exec(`INSERT INTO "InventorySupply" VALUES
+    ('water', 'Water', 'bottle', 10, 3, true, 'PIECE', 'COMPLETE', 1, 'OK', 'cafe-a', now())`);
+}
+async function batchBalances(db) {
+  return (
+    await db.query(
+      `SELECT id, "stockQty"::text AS stock FROM "InventorySupply" WHERE id IN ('flour','water') ORDER BY id`,
+    )
+  ).rows;
+}
+const startingBatchBalances = [
+  { id: "flour", stock: "3000.000000" },
+  { id: "water", stock: "10.000000" },
+];
+
+test("batch withdrawals convert each unit and share the note, actor, date and cafeteria across both histories", async () => {
+  const captured = [];
+  let flushes = 0;
+  let emailCalls = 0;
+  const f = await fixture({
+    posthog: {
+      capture(event) {
+        captured.push(event);
+      },
+      async flush() {
+        flushes++;
+      },
+    },
+    sendAlerts: async () => {
+      emailCalls++;
+      return { attempted: 0 };
+    },
+  });
+  try {
+    await addBatchSupply(f.db);
+    const result = await f.takeSuppliesInventory(batchForm());
+    assert.equal(result.ok, true);
+    assert.equal(result.email, "none");
+    assert.deepEqual(await batchBalances(f.db), [
+      { id: "flour", stock: "2500.000000" },
+      { id: "water", stock: "8.000000" },
+    ]);
+    const rows = (
+      await f.db
+        .query(`SELECT "supplyId", delta::text AS delta, note, "cafeteriaId", "occurredAt"::text AS date
+      FROM "InventoryMovement" WHERE id <> 'legacy' ORDER BY "supplyId"`)
+    ).rows;
+    assert.deepEqual(rows, [
+      {
+        supplyId: "flour",
+        delta: "-500",
+        note: "For morning service",
+        cafeteriaId: "cafe-a",
+        date: "2026-01-02 09:00:00",
+      },
+      {
+        supplyId: "water",
+        delta: "-2",
+        note: "For morning service",
+        cafeteriaId: "cafe-a",
+        date: "2026-01-02 09:00:00",
+      },
+    ]);
+    const events = (
+      await f.db.query(
+        `SELECT "supplyId", "actorUserId", reason, "cafeteriaId", "occurredAt"::text AS date FROM "StockEvent" ORDER BY id`,
+      )
+    ).rows;
+    assert.deepEqual(
+      events.map((row) => row.supplyId),
+      ["flour", "water"],
+      "Writes follow ID order regardless of selection order",
+    );
+    for (const row of events) {
+      assert.equal(row.actorUserId, "staff");
+      assert.equal(row.reason, "For morning service");
+      assert.equal(row.cafeteriaId, "cafe-a");
+      assert.equal(row.date, "2026-01-02 09:00:00");
+    }
+    assert.deepEqual(f.refreshedPaths, ["/inventory", "/admin/inventory"]);
+    assert.equal(emailCalls, 1);
+    assert.equal(captured.length, 2);
+    assert.deepEqual(
+      captured.map((event) => event.properties.quantity),
+      [500, 2],
+    );
+    assert.equal(flushes, 1);
+    await assertNoCafeteriaContext(f.db);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("batch validation rejects malformed, duplicate, invalid and unauthorized items without saving anything", async () => {
+  let emailCalls = 0;
+  const f = await fixture({
+    sendAlerts: async () => {
+      emailCalls++;
+      return { attempted: 0 };
+    },
+  });
+  try {
+    await addBatchSupply(f.db);
+    const flour = { supplyId: "flour", stockUnit: kgToken, quantity: "0.5" };
+    const water = { supplyId: "water", stockUnit: pieceToken, quantity: "2" };
+    const cases = [
+      [batchForm([], { items: "broken" }), undefined],
+      [batchForm([]), undefined],
+      [batchForm([flour, flour]), "flour"],
+      [batchForm([flour, { ...water, stockUnit: null }]), undefined],
+      [batchForm([flour, { ...water, quantity: 1 }]), undefined],
+      ...["0", "-1", "NaN", "Infinity", "0.0000001", "11"].map((quantity) => [
+        batchForm([flour, { ...water, quantity }]),
+        "water",
+      ]),
+      [batchForm([flour, { ...water, stockUnit: "stale" }]), "water"],
+      [batchForm([flour, { ...water, supplyId: "missing" }]), "missing"],
+      [batchForm([flour, { ...water, supplyId: "other", stockUnit: kgToken }]), "other"],
+      [batchForm(undefined, { movementDate: "2099-01-01" }), undefined],
+    ];
+    for (const [data, supplyId] of cases) {
+      const result = await f.takeSuppliesInventory(data);
+      assert.equal(result.ok, false);
+      assert.equal(result.supplyId, supplyId);
+      assert.deepEqual(await batchBalances(f.db), startingBatchBalances);
+      assert.equal((await balances(f.db)).events, 0);
+      assert.equal((await balances(f.db)).movements, 0);
+      await assertNoCafeteriaContext(f.db);
+    }
+    for (const update of ['"isActive" = false', '"canonicalUnit" = NULL']) {
+      await f.db.exec(`UPDATE "InventorySupply" SET ${update} WHERE id='water'`);
+      const result = await f.takeSuppliesInventory(batchForm());
+      assert.equal(result.ok, false);
+      assert.equal(result.supplyId, "water");
+      assert.deepEqual(await batchBalances(f.db), startingBatchBalances);
+      await f.db.exec(
+        `UPDATE "InventorySupply" SET "isActive"=true, "canonicalUnit"='PIECE' WHERE id='water'`,
+      );
+    }
+    assert.equal(emailCalls, 0);
+    assert.deepEqual(f.refreshedPaths, []);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("failure writing the second item's history rolls back the first item, both histories and alert status", async () => {
+  const f = await fixture({ failMovementSupplyId: "water" });
+  try {
+    await addBatchSupply(f.db);
+    const result = await f.takeSuppliesInventory(
+      batchForm([
+        { supplyId: "flour", stockUnit: kgToken, quantity: "3" },
+        { supplyId: "water", stockUnit: pieceToken, quantity: "2" },
+      ]),
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.supplyId, "water");
+    assert.deepEqual(await batchBalances(f.db), startingBatchBalances);
+    assert.equal((await balances(f.db)).events, 0);
+    assert.equal((await balances(f.db)).movements, 0);
+    assert.equal(
+      (
+        await f.db.query(
+          `SELECT "inventoryAlertStatus" AS status FROM "InventorySupply" WHERE id='flour'`,
+        )
+      ).rows[0].status,
+      "OK",
+    );
+    assert.deepEqual(f.refreshedPaths, []);
+    await assertNoCafeteriaContext(f.db);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("post-commit email, analytics and cache failures still report a successful batch withdrawal", async () => {
+  const f = await fixture({
+    failRefresh: true,
+    sendAlerts: async () => {
+      throw new Error("email unavailable");
+    },
+    posthog: {
+      capture() {
+        throw new Error("analytics unavailable");
+      },
+    },
+  });
+  try {
+    await addBatchSupply(f.db);
+    const result = await f.takeSuppliesInventory(batchForm());
+    assert.equal(result.ok, true);
+    assert.equal(result.email, "failed");
+    assert.equal(result.refreshFailed, true);
+    assert.deepEqual(await batchBalances(f.db), [
+      { id: "flour", stock: "2500.000000" },
+      { id: "water", stock: "8.000000" },
+    ]);
+    assert.equal((await balances(f.db)).events, 2);
+    assert.equal((await balances(f.db)).movements, 2);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("batch action checks staff permission before touching inventory", async () => {
+  const f = await fixture({ denyPermission: true });
+  try {
+    await addBatchSupply(f.db);
+    await assert.rejects(() => f.takeSuppliesInventory(batchForm()), /Permission denied/);
+    assert.deepEqual(await batchBalances(f.db), startingBatchBalances);
+    assert.equal((await balances(f.db)).events, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("legacy single-item clients without a unit token still submit canonical quantities", async () => {
+  const f = await fixture();
+  try {
+    const data = form({ quantity: "500" });
+    data.delete("stockUnit");
+    assert.equal((await f.takeSupplyInventory(data)).ok, true);
+    assert.equal((await balances(f.db)).stock, "2500.000000");
   } finally {
     await f.db.close();
   }
