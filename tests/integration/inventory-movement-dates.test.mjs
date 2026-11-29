@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import { test } from "@jest/globals";
 import vm from "node:vm";
 import ts from "typescript";
 import { Prisma, InventoryAlertStatus } from "@prisma/client";
@@ -166,7 +166,12 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
   const dependencies = {
     "@prisma/client": client,
     "@/lib/prisma": { prisma },
-    "next/cache": { revalidatePath(path) { refreshedPaths.push(path); } },
+    "next/server": { after: (callback) => void callback() },
+    "next/cache": {
+      revalidatePath(path) {
+        refreshedPaths.push(path);
+      },
+    },
     "@/lib/auth/permissions": { PERMISSIONS: { INVENTORY_MANAGE: "manage" } },
     "@/lib/auth/require-permission": {
       requirePermission: async () => ({ id: actorId, role: "ADMIN" }),
@@ -190,7 +195,9 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
   return {
     db,
     refreshedPaths,
-    setActor(id) { actorId = id; },
+    setActor(id) {
+      actorId = id;
+    },
     ...load("src/app/inventory/actions.ts", dependencies),
     ...load("src/app/admin/(operations)/inventory/actions.ts", dependencies),
   };
@@ -295,9 +302,11 @@ test("restock and metadata edits inherit cafeteria; a stock correction stays cur
       true,
     );
     const latest = (
-      await f.db.query(`SELECT "occurredAt" FROM "StockEvent" ORDER BY "createdAt" DESC LIMIT 1`)
+      await f.db.query(
+        `SELECT extract(epoch FROM ("occurredAt" AT TIME ZONE 'UTC')) * 1000 AS "occurredAtMs" FROM "StockEvent" WHERE "supplyId"='flour' AND "quantityAfter"=4000`,
+      )
     ).rows[0];
-    assert.ok(new Date(latest.occurredAt).getTime() > Date.now() - 60000);
+    assert.ok(Number(latest.occurredAtMs) > Date.now() - 60000);
   } finally {
     await f.db.close();
   }
@@ -348,13 +357,19 @@ test("date-only entries use Nairobi noon; today and older clients retain the act
 });
 
 function newSupplyForm(overrides = {}) {
-  return form({ name: "Sugar", unit: "kg", stockQty: "1.25", lowStockThreshold: "0.5", ...overrides });
+  return form({
+    name: "Sugar",
+    unit: "kg",
+    stockQty: "1.25",
+    lowStockThreshold: "0.5",
+    ...overrides,
+  });
 }
 
 async function assertNoCafeteriaContext(db) {
-  const { setting } = (await db.query(
-    `SELECT current_setting('app.cafeteria_id', true) AS setting`,
-  )).rows[0];
+  const { setting } = (
+    await db.query(`SELECT current_setting('app.cafeteria_id', true) AS setting`)
+  ).rows[0];
   assert.ok(!setting, "cafeteria context must not outlive its transaction");
 }
 
@@ -362,7 +377,10 @@ test("supply creation reproduces the missing cafeteria error when context is omi
   const f = await fixture({ omitContext: true });
   try {
     assert.equal((await f.createSupply(newSupplyForm())).ok, false);
-    assert.equal((await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count, 2);
+    assert.equal(
+      (await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count,
+      2,
+    );
     assert.deepEqual(f.refreshedPaths, []);
     await assertNoCafeteriaContext(f.db);
   } finally {
@@ -374,19 +392,33 @@ test("supply creation uses staff ownership and converts quantities before refres
   const f = await fixture();
   try {
     assert.equal((await f.createSupply(newSupplyForm({ cafeteriaId: "cafe-b" }))).ok, true);
-    const row = (await f.db.query(`SELECT "cafeteriaId", "stockQty"::text AS stock,
+    const row = (
+      await f.db.query(`SELECT "cafeteriaId", "stockQty"::text AS stock,
       "lowStockThreshold"::text AS threshold, "canonicalUnit", "quantityCoverage", "isActive",
-      "inventoryAlertStatus" FROM "InventorySupply" WHERE name='Sugar'`)).rows[0];
+      "inventoryAlertStatus" FROM "InventorySupply" WHERE name='Sugar'`)
+    ).rows[0];
     assert.deepEqual(row, {
-      cafeteriaId: "cafe-a", stock: "1250.000000", threshold: "500.000000",
-      canonicalUnit: "GRAM", quantityCoverage: "COMPLETE", isActive: true, inventoryAlertStatus: "OK",
+      cafeteriaId: "cafe-a",
+      stock: "1250.000000",
+      threshold: "500.000000",
+      canonicalUnit: "GRAM",
+      quantityCoverage: "COMPLETE",
+      isActive: true,
+      inventoryAlertStatus: "OK",
     });
     assert.deepEqual(f.refreshedPaths, ["/admin/inventory", "/inventory"]);
     await assertNoCafeteriaContext(f.db);
 
     f.setActor("other-staff");
-    assert.equal((await f.createSupply(newSupplyForm({ name: "Salt", cafeteriaId: "cafe-a" }))).ok, true);
-    assert.equal((await f.db.query(`SELECT "cafeteriaId" FROM "InventorySupply" WHERE name='Salt'`)).rows[0].cafeteriaId, "cafe-b");
+    assert.equal(
+      (await f.createSupply(newSupplyForm({ name: "Salt", cafeteriaId: "cafe-a" }))).ok,
+      true,
+    );
+    assert.equal(
+      (await f.db.query(`SELECT "cafeteriaId" FROM "InventorySupply" WHERE name='Salt'`)).rows[0]
+        .cafeteriaId,
+      "cafe-b",
+    );
     await assertNoCafeteriaContext(f.db);
   } finally {
     await f.db.close();
@@ -408,7 +440,10 @@ test("supply creation rejects missing staff and missing cafeteria ownership", as
       assert.equal(result.ok, false);
       assert.match(result.error, /cafeteria/i);
     }
-    assert.equal((await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count, 2);
+    assert.equal(
+      (await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count,
+      2,
+    );
     assert.deepEqual(f.refreshedPaths, []);
     await assertNoCafeteriaContext(f.db);
   } finally {
@@ -422,7 +457,14 @@ test("supply creation supports the original schema without cafeteria columns", a
     for (const table of ["Staff", "InventorySupply", "StockEvent", "InventoryMovement", "AuditLog"])
       await f.db.exec(`ALTER TABLE "${table}" DROP COLUMN "cafeteriaId"`);
     assert.equal((await f.createSupply(newSupplyForm())).ok, true);
-    assert.equal((await f.db.query(`SELECT "stockQty"::text AS stock FROM "InventorySupply" WHERE name='Sugar'`)).rows[0].stock, "1250.000000");
+    assert.equal(
+      (
+        await f.db.query(
+          `SELECT "stockQty"::text AS stock FROM "InventorySupply" WHERE name='Sugar'`,
+        )
+      ).rows[0].stock,
+      "1250.000000",
+    );
     await assertNoCafeteriaContext(f.db);
   } finally {
     await f.db.close();
@@ -443,9 +485,23 @@ test("supply creation preserves validation, zero defaults, counted units, and du
       assert.equal(result.field, field);
     }
     assert.deepEqual(f.refreshedPaths, []);
-    assert.equal((await f.createSupply(newSupplyForm({ unit: "carton", countAsEntered: "yes", stockQty: "", lowStockThreshold: "" }))).ok, true);
-    const row = (await f.db.query(`SELECT "stockQty"::text AS stock, "lowStockThreshold"::text AS threshold,
-      "canonicalUnit" FROM "InventorySupply" WHERE name='Sugar'`)).rows[0];
+    assert.equal(
+      (
+        await f.createSupply(
+          newSupplyForm({
+            unit: "carton",
+            countAsEntered: "yes",
+            stockQty: "",
+            lowStockThreshold: "",
+          }),
+        )
+      ).ok,
+      true,
+    );
+    const row = (
+      await f.db.query(`SELECT "stockQty"::text AS stock, "lowStockThreshold"::text AS threshold,
+      "canonicalUnit" FROM "InventorySupply" WHERE name='Sugar'`)
+    ).rows[0];
     assert.deepEqual(row, { stock: "0.000000", threshold: "0.000000", canonicalUnit: "PIECE" });
     const result = await f.createSupply(newSupplyForm({ name: "Flour" }));
     assert.equal(result.ok, false);
@@ -461,9 +517,14 @@ test("supply creation preserves validation, zero defaults, counted units, and du
 test("a failed supply insert rolls back cafeteria context and allows a clean retry", async () => {
   const f = await fixture();
   try {
-    await f.db.exec(`ALTER TABLE "InventorySupply" ADD CONSTRAINT reject_sugar CHECK (name <> 'Sugar')`);
+    await f.db.exec(
+      `ALTER TABLE "InventorySupply" ADD CONSTRAINT reject_sugar CHECK (name <> 'Sugar')`,
+    );
     assert.equal((await f.createSupply(newSupplyForm())).ok, false);
-    assert.equal((await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count, 2);
+    assert.equal(
+      (await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count,
+      2,
+    );
     assert.deepEqual(f.refreshedPaths, []);
     await assertNoCafeteriaContext(f.db);
     await f.db.exec('ALTER TABLE "InventorySupply" DROP CONSTRAINT reject_sugar');

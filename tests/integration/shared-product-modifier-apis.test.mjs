@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import test, { after, beforeEach } from "node:test";
-import "tsx";
+import { jest, test, afterAll as after, beforeEach } from "@jest/globals";
 
 const state = {
   products: [],
@@ -102,20 +100,15 @@ const aliases = {
   "@/lib/posthog-server": "mock:shared-modifier-posthog",
   "@/lib/waiter/waiter-shifts": "mock:shared-modifier-shifts",
 };
-const hooks = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    return aliases[specifier]
-      ? { url: aliases[specifier], shortCircuit: true }
-      : nextResolve(specifier, context);
-  },
-  load(url, context, nextLoad) {
-    return Object.hasOwn(sources, url)
-      ? { format: "commonjs", source: sources[url], shortCircuit: true }
-      : nextLoad(url, context);
-  },
-});
+for (const [alias, url] of Object.entries(aliases)) {
+  jest.unstable_mockModule(alias, () => {
+    const exports = {};
+    new Function("exports", sources[url])(exports);
+    return exports;
+  });
+}
 after(() => {
-  hooks.deregister();
+  for (const alias of Object.keys(aliases)) jest.unstable_unmockModule(alias);
   delete globalThis.__sharedModifierApis;
 });
 beforeEach(() => {
@@ -247,15 +240,15 @@ for (const [name, get] of feeds) {
     assert.equal(products.length, 2);
     for (const product of products) {
       assert.deepEqual(
-        product.modifiers.map((modifier) => modifier.id),
+        Array.from(product.modifiers, (modifier) => modifier.id),
         ["milk", "sugar"],
       );
       assert.deepEqual(
-        product.modifierGroups.map((group) => group.id),
+        Array.from(product.modifierGroups, (group) => group.id),
         ["extras"],
       );
       assert.deepEqual(
-        product.modifierGroups[0].options.map((option) => option.id),
+        Array.from(product.modifierGroups[0].options, (option) => option.id),
         ["milk", "sugar"],
       );
       assert.equal("modifierLinks" in product, false);

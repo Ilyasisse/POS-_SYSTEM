@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { expect, test } from "@jest/globals";
+
 import { Prisma } from "@prisma/client";
-import {
-  getPermissionsForRole,
-  PERMISSIONS,
-} from "../../src/lib/auth/permissions";
+import { getPermissionsForRole, PERMISSIONS } from "../../src/lib/auth/permissions";
 import {
   calculateCountVariance,
   calculateRecipeStandardCost,
@@ -27,51 +25,48 @@ import {
 } from "../../src/lib/inventory/supply-units";
 
 test("decimal quantities retain three and six-place precision without floating point", () => {
-  assert.equal(decimalQuantity("0.125").toString(), "0.125");
-  assert.equal(decimalQuantity("1.2345678").toString(), "1.234568");
-  assert.equal(decimalCost("1.2345678").toString(), "1.234568");
+  expect(decimalQuantity("0.125").toString()).toBe("0.125");
+  expect(decimalQuantity("1.2345678").toString()).toBe("1.234568");
+  expect(decimalCost("1.2345678").toString()).toBe("1.234568");
 });
 
 test("negative and invalid quantities are rejected", () => {
-  assert.throws(() => decimalQuantity("-0.001"), /zero or greater/);
-  assert.throws(() => decimalQuantity("not-a-number"), /valid decimal/);
+  expect(() => decimalQuantity("-0.001")).toThrow(/zero or greater/);
+  expect(() => decimalQuantity("not-a-number")).toThrow(/valid decimal/);
 });
 
 test("kilograms convert confidently to grams", () => {
   const result = convertLegacyQuantity("2.5", "kg");
-  assert.equal(result.canonicalUnit, "GRAM");
-  assert.equal(result.quantity.toString(), "2500");
-  assert.equal(result.coverage, "COMPLETE");
+  expect(result.canonicalUnit).toBe("GRAM");
+  expect(result.quantity.toString()).toBe("2500");
+  expect(result.coverage).toBe("COMPLETE");
 });
 
 test("grams remain grams", () => {
-  assert.equal(
-    convertLegacyQuantity("12.5", "grams").quantity.toString(),
-    "12.5",
-  );
+  expect(convertLegacyQuantity("12.5", "grams").quantity.toString()).toBe("12.5");
 });
 
 test("litres convert confidently to millilitres", () => {
   const result = convertLegacyQuantity("1.25", "litre");
-  assert.equal(result.canonicalUnit, "MILLILITRE");
-  assert.equal(result.quantity.toString(), "1250");
+  expect(result.canonicalUnit).toBe("MILLILITRE");
+  expect(result.quantity.toString()).toBe("1250");
 });
 
 test("pieces remain pieces", () => {
   const result = classifyLegacyUnit("pcs");
-  assert.equal(result.canonicalUnit, "PIECE");
-  assert.equal(result.factor.toString(), "1");
+  expect(result.canonicalUnit).toBe("PIECE");
+  expect(result.factor.toString()).toBe("1");
 });
 
 test("unknown legacy units remain visible and incomplete", () => {
   const result = convertLegacyQuantity("4", "mystery-bag");
-  assert.equal(result.canonicalUnit, null);
-  assert.equal(result.quantity.toString(), "4");
-  assert.equal(result.coverage, "LEGACY_INCOMPLETE");
+  expect(result.canonicalUnit).toBe(null);
+  expect(result.quantity.toString()).toBe("4");
+  expect(result.coverage).toBe("LEGACY_INCOMPLETE");
 });
 
 test("purchase-unit conversion resolves cartons into canonical quantity", () => {
-  assert.equal(convertPurchaseQuantity("2.5", "12000").toString(), "30000");
+  expect(convertPurchaseQuantity("2.5", "12000").toString()).toBe("30000");
 });
 
 test("recipe standard cost is divided by recipe yield", () => {
@@ -79,16 +74,14 @@ test("recipe standard cost is divided by recipe yield", () => {
     { quantity: "100", standardUnitCost: "0.004" },
     { quantity: "50", standardUnitCost: "0.006" },
   ]);
-  assert.equal(result.unitCost?.toString(), "0.35");
-  assert.equal(result.coverage, "COMPLETE");
+  expect(result.unitCost?.toString()).toBe("0.35");
+  expect(result.coverage).toBe("COMPLETE");
 });
 
 test("recipe cost remains unavailable when an ingredient has no standard cost", () => {
-  const result = calculateRecipeStandardCost("1", [
-    { quantity: "10", standardUnitCost: null },
-  ]);
-  assert.equal(result.unitCost, null);
-  assert.equal(result.coverage, "MISSING_COST");
+  const result = calculateRecipeStandardCost("1", [{ quantity: "10", standardUnitCost: null }]);
+  expect(result.unitCost).toBe(null);
+  expect(result.coverage).toBe("MISSING_COST");
 });
 
 test("effective recipe selection honors dates and chooses the newest version", () => {
@@ -115,7 +108,7 @@ test("effective recipe selection honors dates and chooses the newest version", (
     ],
     new Date("2026-08-08"),
   );
-  assert.equal(selected?.id, "new");
+  expect(selected?.id).toBe("new");
 });
 
 test("recipe snapshot takes precedence over product standard cost", () => {
@@ -127,18 +120,18 @@ test("recipe snapshot takes precedence over product standard cost", () => {
     },
     new Prisma.Decimal("2.00"),
   );
-  assert.equal(snapshot.unitCostSnapshot?.toString(), "1.25");
-  assert.equal(snapshot.costSnapshotSource, "RECIPE_STANDARD");
-  assert.equal(snapshot.recipeVersionId, "recipe-2");
+  expect(snapshot.unitCostSnapshot?.toString()).toBe("1.25");
+  expect(snapshot.costSnapshotSource).toBe("RECIPE_STANDARD");
+  expect(snapshot.recipeVersionId).toBe("recipe-2");
 });
 
 test("product standard cost is the fallback and missing costs are not fabricated", () => {
   const product = snapshotInventoryCost(null, new Prisma.Decimal("2.50"));
-  assert.equal(product.costSnapshotSource, "PRODUCT_STANDARD");
-  assert.equal(product.recipeVersionId, null);
+  expect(product.costSnapshotSource).toBe("PRODUCT_STANDARD");
+  expect(product.recipeVersionId).toBe(null);
   const missing = snapshotInventoryCost(null, null);
-  assert.equal(missing.unitCostSnapshot, null);
-  assert.equal(missing.costSnapshotSource, null);
+  expect(missing.unitCostSnapshot).toBe(null);
+  expect(missing.costSnapshotSource).toBe(null);
 });
 
 test("an effective recipe with incomplete cost stays linked and does not use product fallback", () => {
@@ -150,26 +143,26 @@ test("an effective recipe with incomplete cost stays linked and does not use pro
     },
     new Prisma.Decimal("9.99"),
   );
-  assert.equal(snapshot.unitCostSnapshot, null);
-  assert.equal(snapshot.costSnapshotSource, null);
-  assert.equal(snapshot.recipeVersionId, "recipe-incomplete");
+  expect(snapshot.unitCostSnapshot).toBe(null);
+  expect(snapshot.costSnapshotSource).toBe(null);
+  expect(snapshot.recipeVersionId).toBe("recipe-incomplete");
 });
 
 test("physical-count variance uses Decimal arithmetic", () => {
-  assert.equal(calculateCountVariance("10.125", "9.875").toString(), "-0.25");
+  expect(calculateCountVariance("10.125", "9.875").toString()).toBe("-0.25");
 });
 
 test("inventory value is unavailable without cost and rounded with Decimal", () => {
-  assert.equal(inventoryValue("12.5", null), null);
-  assert.equal(inventoryValue("12.5", "0.333333")?.toString(), "4.17");
+  expect(inventoryValue("12.5", null)).toBe(null);
+  expect(inventoryValue("12.5", "0.333333")?.toString()).toBe("4.17");
 });
 
 test("standard-cost permission is admin-only and count approval is manager-capable", () => {
   const admin = getPermissionsForRole("ADMIN");
   const manager = getPermissionsForRole("MANAGER");
-  assert.ok(admin.includes(PERMISSIONS.INVENTORY_COST_MANAGE));
-  assert.ok(!manager.includes(PERMISSIONS.INVENTORY_COST_MANAGE));
-  assert.ok(manager.includes(PERMISSIONS.INVENTORY_COUNT_APPROVE));
+  expect(admin.includes(PERMISSIONS.INVENTORY_COST_MANAGE)).toBeTruthy();
+  expect(!manager.includes(PERMISSIONS.INVENTORY_COST_MANAGE)).toBeTruthy();
+  expect(manager.includes(PERMISSIONS.INVENTORY_COUNT_APPROVE)).toBeTruthy();
 });
 
 test("supply forms display recorded units and convert exact quantities back to stock", () => {
@@ -222,7 +215,6 @@ test("recent activity converts canonical movements and preserves historical amou
   );
 });
 
-
 test("weight labels split kilograms and grams without rounding or padding", () => {
   for (const [value, unit, expected] of [
     ["1.250000", "kg", "1 kg 250 g"],
@@ -237,7 +229,8 @@ test("weight labels split kilograms and grams without rounding or padding", () =
     ["999999999999.999999", "g", "999999999 kg 999.999999 g"],
     ["-1.25", "kg", "-1 kg 250 g"],
     ["-0.05", "kg", "-50 g"],
-  ]) assert.equal(supplyQuantityLabel(value, unit), expected);
+  ])
+    assert.equal(supplyQuantityLabel(value, unit), expected);
 });
 
 test("count, volume, and unfamiliar unit labels preserve their quantities and units", () => {
@@ -249,7 +242,8 @@ test("count, volume, and unfamiliar unit labels preserve their quantities and un
     ["1.500000", "large bottle (4L)", "1.5 large bottle (4L)"],
     ["-0.500000", "custom package", "-0.5 custom package"],
     ["1.500000", "", "1.5"],
-  ]) assert.equal(supplyQuantityLabel(value, unit), expected);
+  ])
+    assert.equal(supplyQuantityLabel(value, unit), expected);
 });
 
 test("weight labels leave numeric form values, fractional boxes, and costs exact", () => {
@@ -267,14 +261,21 @@ test("movement labels preserve legacy weights and the historical unit after edit
   for (const movement of [
     { itemName: "Bariis (Kg)", delta: new Prisma.Decimal("-0.5"), canonicalUnit: null },
     { itemName: "Bariis (Kg)", delta: new Prisma.Decimal("-500"), canonicalUnit: "GRAM" as const },
-    { itemName: "Bariis (g)", delta: new Prisma.Decimal("-500"), canonicalUnit: "GRAM" as const, supply: { unit: "kg" } },
+    {
+      itemName: "Bariis (g)",
+      delta: new Prisma.Decimal("-500"),
+      canonicalUnit: "GRAM" as const,
+      supply: { unit: "kg" },
+    },
     { itemName: "Bariis", delta: new Prisma.Decimal("-500"), canonicalUnit: "GRAM" as const },
   ]) {
     const display = supplyMovementDisplay(movement);
     assert.equal(supplyQuantityLabel(display.quantity, display.unit), "-500 g");
   }
   const display = supplyMovementDisplay({
-    itemName: "Cartons (Box)", delta: new Prisma.Decimal("-1.5"), canonicalUnit: "PIECE",
+    itemName: "Cartons (Box)",
+    delta: new Prisma.Decimal("-1.5"),
+    canonicalUnit: "PIECE",
   });
   assert.equal(supplyQuantityLabel(display.quantity, display.unit), "-1.5 Box");
 });
