@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { expect, afterAll, jest, test } from "@jest/globals";
 
 const group = {
@@ -12,7 +13,6 @@ const modifier = {
   id: "large",
   name: "Large",
   price: 2,
-  productId: "coffee",
   isActive: true,
   modifierGroup: group,
 };
@@ -70,7 +70,7 @@ const base = {
   orderType: "DINE_IN",
   tableId: "table-1",
 };
-async function checkout(modifiers, extra = {}) {
+async function checkout(modifiers, extra = {}, productId = "coffee") {
   globalThis.__checkoutRegression.writes.length = 0;
   return POST(
     new Request("http://localhost/api/customer/checkouts", {
@@ -79,7 +79,7 @@ async function checkout(modifiers, extra = {}) {
       body: JSON.stringify({
         ...base,
         ...extra,
-        items: [{ productId: "coffee", qty: 1, modifiers }],
+        items: [{ productId, qty: 1, modifiers }],
       }),
     }),
   );
@@ -125,4 +125,44 @@ test("main local payment phone validation remains in effect", async () => {
   });
   expect(response.status).toBe(400);
   expect(globalThis.__checkoutRegression.writes.length).toBe(0);
+});
+
+test("one shared modifier is accepted for another linked product with the same price", async () => {
+  const state = globalThis.__checkoutRegression;
+  const original = state.product;
+  state.product = { ...original, id: "tea", name: "Tea", price: 3 };
+  try {
+    const response = await checkout([{ modifierId: "large" }], {}, "tea");
+    assert.equal(response.status, 201);
+    assert.equal(Number(state.writes[0].amount), 5);
+  } finally {
+    state.product = original;
+  }
+});
+
+test("a modifier linked only to another product creates no checkout", async () => {
+  const state = globalThis.__checkoutRegression;
+  const original = state.product;
+  state.product = { ...original, modifiers: [] };
+  try {
+    const response = await checkout([{ modifierId: "large" }]);
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /invalid for product/);
+    assert.equal(state.writes.length, 0);
+  } finally {
+    state.product = original;
+  }
+});
+
+test("inactive linked modifier cannot satisfy the required selection", async () => {
+  const state = globalThis.__checkoutRegression;
+  const original = state.product;
+  state.product = { ...original, modifiers: [{ ...modifier, isActive: false }] };
+  try {
+    const response = await checkout([{ modifierId: "large" }]);
+    assert.equal(response.status, 400);
+    assert.equal(state.writes.length, 0);
+  } finally {
+    state.product = original;
+  }
 });

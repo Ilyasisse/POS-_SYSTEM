@@ -25,7 +25,12 @@ test("table rounds use server prices and split receipts settle the check once", 
     data: { name: unique("Size"), isRequired: true, minSelect: 1, maxSelect: 1 },
   });
   const modifier = await db.modifier.create({
-    data: { name: "Large", modifierGroupId: group.id, productId: item.id, price: 2 },
+    data: {
+      name: "Large",
+      modifierGroupId: group.id,
+      products: { connect: { id: item.id } },
+      price: 2,
+    },
   });
   const path = "/api/orders/table";
   const orderInput = {
@@ -122,7 +127,12 @@ test("invalid catalog selections and inactive tables leave no order, stock event
     data: { name: unique("Required size"), isRequired: true, minSelect: 1, maxSelect: 1 },
   });
   await db.modifier.create({
-    data: { productId: item.id, modifierGroupId: group.id, name: "Large", price: 2 },
+    data: {
+      products: { connect: { id: item.id } },
+      modifierGroupId: group.id,
+      name: "Large",
+      price: 2,
+    },
   });
   await db.product.update({ where: { id: unavailable.id }, data: { availableForSale: false } });
   const add = (productId: string) =>
