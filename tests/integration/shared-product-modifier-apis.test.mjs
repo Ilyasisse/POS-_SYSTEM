@@ -244,11 +244,11 @@ for (const [name, get] of feeds) {
         ["milk", "sugar"],
       );
       assert.deepEqual(
-        product.modifierGroups.map((group) => group.id),
+        Array.from(product.modifierGroups, (group) => group.id),
         ["extras"],
       );
       assert.deepEqual(
-        product.modifierGroups[0].options.map((option) => option.id),
+        Array.from(product.modifierGroups[0].options, (option) => option.id),
         ["milk", "sugar"],
       );
       assert.equal("modifierLinks" in product, false);
