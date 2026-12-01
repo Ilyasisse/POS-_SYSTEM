@@ -1,4 +1,26 @@
-import type { CashDrawerDirection } from "@prisma/client";
+import type { CashDrawerDirection, Prisma } from "@prisma/client";
+
+export function isSameCashDrawerMovement(
+  previous: {
+    recordedById: string;
+    direction: CashDrawerDirection;
+    amount: Prisma.Decimal;
+    reason: string;
+  },
+  movement: {
+    recordedById: string;
+    direction: CashDrawerDirection;
+    amount: string;
+    reason: string;
+  },
+) {
+  return (
+    previous.recordedById === movement.recordedById &&
+    previous.direction === movement.direction &&
+    previous.amount.equals(movement.amount) &&
+    previous.reason === movement.reason
+  );
+}
 
 export function parseCashDrawerMovement(input: {
   direction: string;

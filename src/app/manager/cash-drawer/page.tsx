@@ -75,6 +75,12 @@ export default async function CashDrawerPage({
           description="Enter a valid direction, amount up to $1,000,000, and a reason of 3–250 characters."
         />
       ) : null}
+      {params?.status === "retry-conflict" ? (
+        <ToastOnMount
+          tone="error"
+          description="This form already recorded a different cash movement. Review the history before submitting again."
+        />
+      ) : null}
       <form
         action={recordCashDrawerMovement}
         className="grid gap-4 rounded-xl border bg-background p-5 sm:grid-cols-4"

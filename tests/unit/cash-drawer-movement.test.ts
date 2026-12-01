@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseCashDrawerMovement } from "../../src/lib/cashier/cash-drawer-movement";
+import { Prisma } from "@prisma/client";
+import {
+  isSameCashDrawerMovement,
+  parseCashDrawerMovement,
+} from "../../src/lib/cashier/cash-drawer-movement";
 
 const valid = {
   direction: "OUT",
@@ -8,6 +12,16 @@ const valid = {
   reason: "Change for the till",
   idempotencyKey: "bd9db55c-9a1a-4233-a123-27e9d56ef2bc",
 };
+
+test("a repeated cash movement must match the actor and recorded details", () => {
+  const movement = { ...valid, direction: "OUT" as const, recordedById: "cashier" };
+  const saved = { ...movement, amount: new Prisma.Decimal("12.50") };
+  assert.equal(isSameCashDrawerMovement(saved, { ...movement, amount: "12.5" }), true);
+  assert.equal(isSameCashDrawerMovement(saved, { ...movement, amount: "12.51" }), false);
+  assert.equal(isSameCashDrawerMovement(saved, { ...movement, direction: "IN" }), false);
+  assert.equal(isSameCashDrawerMovement(saved, { ...movement, reason: "New reason" }), false);
+  assert.equal(isSameCashDrawerMovement(saved, { ...movement, recordedById: "other" }), false);
+});
 
 test("accepts a valid movement with an exact two-decimal amount", () => {
   assert.deepEqual(parseCashDrawerMovement(valid), valid);

@@ -5,7 +5,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
-import { parseCashDrawerMovement } from "@/lib/cashier/cash-drawer-movement";
+import {
+  isSameCashDrawerMovement,
+  parseCashDrawerMovement,
+} from "@/lib/cashier/cash-drawer-movement";
 import { prisma } from "@/lib/prisma";
 
 export async function recordCashDrawerMovement(formData: FormData) {
@@ -45,9 +48,14 @@ export async function recordCashDrawerMovement(formData: FormData) {
       throw error;
     const previous = await prisma.cashDrawerMovement.findUnique({
       where: { idempotencyKey: movement.idempotencyKey },
-      select: { recordedById: true },
+      select: { recordedById: true, amount: true, direction: true, reason: true },
     });
-    if (!previous || previous.recordedById !== actor.id) throw error;
+    if (
+      !previous ||
+      !isSameCashDrawerMovement(previous, { ...movement, recordedById: actor.id })
+    ) {
+      redirect("/manager/cash-drawer?status=retry-conflict");
+    }
   }
 
   revalidatePath("/manager/cash-drawer");
