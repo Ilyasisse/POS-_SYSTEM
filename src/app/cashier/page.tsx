@@ -19,7 +19,6 @@ type CashierPageProps = {
   searchParams?: Promise<{
     paymentStatus?: string;
     orderStatus?: string;
-    mergeStatus?: string;
     transferStatus?: string;
   }>;
 };

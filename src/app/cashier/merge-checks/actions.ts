@@ -36,6 +36,13 @@ export async function mergeTableChecksAction(formData: FormData) {
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "Table" WHERE "id" IN (${Prisma.join(tableIds)}) ORDER BY "id" FOR UPDATE`,
         );
+        // Receipt assignment locks its payer row before changing the orders.
+        const activeRequests = await tx.$queryRaw<Array<{ id: string }>>(
+          Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "tableId" IN (${Prisma.join(tableIds)}) AND "status" IN ('PENDING', 'PARTIALLY_MATCHED') ORDER BY "id" FOR UPDATE`,
+        );
+        if (activeRequests.length) {
+          throw new Error("Finish pending payment activity before merging checks.");
+        }
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "TableCheck" WHERE "id" IN (${Prisma.join(checkIds)}) ORDER BY "id" FOR UPDATE`,
         );
@@ -69,16 +76,10 @@ export async function mergeTableChecksAction(formData: FormData) {
           throw new Error("Checks with settled or cancelled rounds cannot be merged.");
         }
 
-        const activeRequests = await tx.paymentRequest.count({
-          where: {
-            tableId: { in: tableIds },
-            status: { in: ["PENDING", "PARTIALLY_MATCHED"] },
-          },
-        });
         const activeDeferrals = await tx.paymentDeferral.count({
           where: { tableId: { in: tableIds }, resolvedAt: null },
         });
-        if (activeRequests || activeDeferrals) {
+        if (activeDeferrals) {
           throw new Error("Finish pending payment activity before merging checks.");
         }
 
