@@ -45,8 +45,11 @@ const hooks = registerHooks({
     return nextLoad(url, context);
   },
 });
-const { executeExclusiveSupplierOrderSchedulerOperation: execute } =
-  await import("../../src/lib/supplier-orders/scheduler-execution.ts");
+const schedulerModule = await import("../../src/lib/supplier-orders/scheduler-execution.ts");
+const execute =
+  schedulerModule.executeExclusiveSupplierOrderSchedulerOperation ??
+  schedulerModule.default?.executeExclusiveSupplierOrderSchedulerOperation;
+assert.equal(typeof execute, "function", "Scheduler module must export the exclusive operation");
 const run = (id, work) => context.run(id, () => execute(work));
 
 test("scheduler SQL supplies ownership and preserves cafeteria-scoped lease exclusion", async () => {
