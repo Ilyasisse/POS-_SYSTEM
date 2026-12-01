@@ -73,12 +73,17 @@ after(() => {
   hooks.deregister();
   delete globalThis.__openPriceCheckoutRegression;
 });
-const { POST } = await import(
+const routeModule = await import(
   new URL("../../src/app/api/customer/checkouts/route.ts", import.meta.url).href
 );
-const { finalizeCustomerCheckout } = await import(
+const POST = routeModule.POST ?? routeModule.default?.POST;
+assert.equal(typeof POST, "function", "Checkout route must export POST");
+const checkoutModule = await import(
   new URL("../../src/lib/payments/customer-checkout.ts", import.meta.url).href
 );
+
+const finalizeCustomerCheckout = checkoutModule.finalizeCustomerCheckout ?? checkoutModule.default?.finalizeCustomerCheckout;
+assert.equal(typeof finalizeCustomerCheckout, "function", "Checkout module must export finalizeCustomerCheckout");
 
 async function createCheckout() {
   state.checkout = null;
