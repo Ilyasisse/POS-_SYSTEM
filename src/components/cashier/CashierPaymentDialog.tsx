@@ -341,12 +341,6 @@ export default function CashierPaymentDialog({
                 <p className="text-muted-foreground mt-1 text-sm">
                   Divide the full table balance exactly between each payer.
                 </p>
-                {!itemSplitAvailable ? (
-                  <p className="mt-2 text-sm text-amber-800">
-                    Item amounts differ from the unpaid balance. Split the balance by amount after
-                    payments or adjustments.
-                  </p>
-                ) : null}
                 <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
                   <Input
                     aria-label="Number of people sharing the bill"
@@ -370,6 +364,12 @@ export default function CashierPaymentDialog({
                   Select whole item lines for the first payer. The other items go to the second
                   payer. This fills payment amounts; it does not create separate item-owned checks.
                 </p>
+                {!itemSplitAvailable ? (
+                  <p className="text-muted-foreground mt-2 text-sm">
+                    The item total differs from the unpaid balance. Enter each payer’s amount
+                    manually.
+                  </p>
+                ) : null}
                 <div className="mt-3 max-h-40 space-y-2 overflow-y-auto">
                   {billItems.map((item) => (
                     <label
@@ -379,6 +379,7 @@ export default function CashierPaymentDialog({
                       <span className="flex items-center gap-2">
                         <input
                           type="checkbox"
+                          disabled={!itemSplitAvailable}
                           checked={selectedItemIds.includes(item.id)}
                           onChange={(event) =>
                             setSelectedItemIds((current) =>
