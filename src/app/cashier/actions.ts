@@ -27,17 +27,27 @@ export async function payOpenTableOrdersFromCashier(formData: FormData) {
 
   const tableId = String(formData.get("tableId") ?? "").trim();
   const paymentMethod = String(formData.get("paymentMethod") ?? "").trim();
+  const confirmedAmount = formData.get("confirmedAmount");
 
-  if (!tableId || !isPosPaymentMethod(paymentMethod)) {
+  if (
+    !tableId ||
+    !isPosPaymentMethod(paymentMethod) ||
+    typeof confirmedAmount !== "string" ||
+    !/^\d+\.\d{2}$/.test(confirmedAmount)
+  ) {
     redirect("/cashier?paymentStatus=invalid_payment");
   }
 
   let paymentStatus = "payment_saved";
 
   try {
-    const paidOrderCount = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw<Array<{ id: string }>>(
         Prisma.sql`SELECT "id" FROM "Table" WHERE "id" = ${tableId} FOR UPDATE`,
+      );
+      // Let any in-flight receipt assignment finish before reading what is owed.
+      await tx.$queryRaw<Array<{ id: string }>>(
+        Prisma.sql`SELECT "id" FROM "PaymentRequest" WHERE "tableId" = ${tableId} AND "status" IN ('PENDING', 'PARTIALLY_MATCHED') ORDER BY "id" FOR UPDATE`,
       );
 
       const orders = await tx.order.findMany({
@@ -54,7 +64,7 @@ export async function payOpenTableOrdersFromCashier(formData: FormData) {
         },
       });
 
-      if (orders.length === 0) return 0;
+      if (orders.length === 0) return { status: "order_not_open" } as const;
 
       const closedAt = new Date();
       const settlements = orders
@@ -66,6 +76,13 @@ export async function payOpenTableOrdersFromCashier(formData: FormData) {
           ),
         }))
         .filter((order) => order.remaining > 0);
+      const amountDue = settlements.reduce(
+        (sum, order) => sum.plus(order.remaining),
+        new Prisma.Decimal(0),
+      );
+      if (!amountDue.equals(confirmedAmount)) {
+        return { status: "table_balance_changed" } as const;
+      }
       if (settlements.length > 0) {
         await tx.payment.createMany({
           data: settlements.map((order) => ({
@@ -116,17 +133,16 @@ export async function payOpenTableOrdersFromCashier(formData: FormData) {
           newValue: {
             method: paymentMethod,
             orderIds: orders.map((order) => order.id),
-            amount: settlements.reduce((sum, order) => sum + order.remaining, 0),
+            amount: amountDue.toNumber(),
           },
         },
       });
 
-      return orders.length;
+      return { status: "payment_saved", orderCount: orders.length } as const;
     });
 
-    if (paidOrderCount === 0) {
-      paymentStatus = "order_not_open";
-    } else {
+    paymentStatus = result.status;
+    if (result.status === "payment_saved") {
       refreshCashierTableViews();
       const posthog = getPostHogClient();
       if (posthog) {
@@ -135,7 +151,7 @@ export async function payOpenTableOrdersFromCashier(formData: FormData) {
           event: "table_orders_paid_from_cashier",
           properties: {
             payment_method: paymentMethod,
-            order_count: paidOrderCount,
+            order_count: result.orderCount,
             cashier_role: currentUser.role,
           },
         });

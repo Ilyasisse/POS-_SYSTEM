@@ -55,6 +55,11 @@ function getPaymentStatusMessage(paymentStatus?: string) {
         tone: "error" as const,
         message: "This table no longer has open orders.",
       };
+    case "table_balance_changed":
+      return {
+        tone: "error" as const,
+        message: "The table balance changed. Review the new total before recording cash.",
+      };
     case "payment_failed":
       return {
         tone: "error" as const,
@@ -335,6 +340,7 @@ export default async function CashierPage({ searchParams }: CashierPageProps) {
                   <form action={payOpenTableOrdersFromCashier}>
                     <input type="hidden" name="tableId" value={table.id} />
                     <input type="hidden" name="paymentMethod" value="CASH" />
+                    <input type="hidden" name="confirmedAmount" value={tableTotal.toFixed(2)} />
                     <CashSettlementButton amount={formatMoney(tableTotal)} />
                   </form>
                   {availableTables.length ? (
