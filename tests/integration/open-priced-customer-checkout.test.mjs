@@ -27,6 +27,7 @@ const sources = {
     'exports.authorizeApi = async () => ({ok:true,user:{id:"customer-1",role:"CUSTOMER",fullName:"Customer"}});',
   "mock:open-price-prisma": `const state = globalThis.__openPriceCheckoutRegression;
 const tx = {
+ cafeSetting: { findUnique: async () => null },
  $queryRaw: async () => [],
  customerCheckout: {
   findUnique: async () => state.checkout,
