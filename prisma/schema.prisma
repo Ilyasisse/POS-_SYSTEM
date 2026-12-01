@@ -129,6 +129,9 @@ model CafeSetting {
   businessDayStartMinute Int      @default(420)
   businessDayEndMinute   Int      @default(300)
   weekStartDay           Int      @default(6)
+  onlineOrderingEnabled  Boolean  @default(true)
+  onlineOrderStartMinute Int      @default(0)
+  onlineOrderEndMinute   Int      @default(0)
   updatedByUserId        String?
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
@@ -457,6 +460,7 @@ model Product {
   availabilityRestoresAt      DateTime?
   availabilityReason          String?
   isPopular                   Boolean               @default(false)
+  isOpenPrice                 Boolean               @default(false)
   price                       Decimal
   cost                        Decimal?              @db.Decimal(14, 6)
   categoryId                  String
@@ -480,6 +484,7 @@ model Product {
   inventoryCountLines         InventoryCountLine[]
 
   @@index([categoryId, isActive])
+  @@index([isOpenPrice, isActive])
   @@index([availableForSale, availabilityRestoresAt])
   @@index([trackStock, inventoryAlertStatus])
   @@index([price, name])
