@@ -1,11 +1,12 @@
 import posthog from "posthog-js";
 import * as Sentry from "@sentry/nextjs";
-import { sentryDataCollection } from "./src/lib/sentry-data-collection";
+import { sanitizeSentryError, sentryDataCollection } from "./src/lib/sentry-data-collection";
 
 if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
   Sentry.init({
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
     tracesSampleRate: 0,
+    beforeSend: sanitizeSentryError,
     dataCollection: sentryDataCollection,
   });
 }
