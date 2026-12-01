@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  formatOrderBusinessDateTime,
   getOrderBusinessDayRange,
   summarizeOrderBusinessDay,
 } from "../../src/lib/admin/orders-business-day";
+
+test("orders display Nairobi time regardless of the server's time zone", () => {
+  assert.match(
+    formatOrderBusinessDateTime(new Date("2026-09-02T22:15:00Z")),
+    /^Sep 3, 1:15\sAM$/,
+  );
+});
 
 test("admin order day rolls over at 07:00 Africa/Nairobi", () => {
   const before = getOrderBusinessDayRange(new Date("2026-09-26T03:59:00Z"));

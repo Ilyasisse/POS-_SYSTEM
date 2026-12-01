@@ -15,6 +15,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { normalizeFilterChoice } from "@/lib/admin/admin-filters";
 import {
+  formatOrderBusinessDateTime as formatDateTime,
   getOrderBusinessDayRange,
   summarizeOrderBusinessDay,
 } from "@/lib/admin/orders-business-day";
@@ -31,17 +32,6 @@ type AdminOrdersPageProps = {
 
 const ORDER_STATUS_FILTERS = ["all", "OPEN", "PAID", "CANCELLED"] as const;
 const ORDER_DATE_FILTERS = ["today", "all"] as const;
-
-const dateTimeFormatter = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
-function formatDateTime(date: Date) {
-  return dateTimeFormatter.format(date);
-}
 
 function formatMoney(value: number) {
   return `$${value.toFixed(2)}`;
@@ -195,7 +185,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
     <AdminPage title="Orders" description="Track and manage customer orders">
       <dl className="bg-card grid grid-cols-3 gap-2 rounded-2xl border p-4 text-sm md:hidden">
         <div>
-          <dt className="text-muted-foreground text-xs">Today</dt>
+          <dt className="text-muted-foreground text-xs">This business day</dt>
           <dd className="mt-1 text-lg font-semibold">{ordersToday.length}</dd>
         </div>
         <div>
@@ -210,9 +200,9 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
         </div>
       </dl>
       <section className="hidden gap-4 sm:grid-cols-3 md:grid">
-        <MetricCard label="Orders Today" value={ordersToday.length} />
+        <MetricCard label="Orders This Business Day" value={ordersToday.length} />
         <MetricCard label="Open vs Paid" value={`${openToday} / ${paidToday}`} />
-        <MetricCard label="Revenue Today" value={formatMoney(revenueToday)} />
+        <MetricCard label="Revenue This Business Day" value={formatMoney(revenueToday)} />
       </section>
 
       <DataTableCard
@@ -240,7 +230,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
               <option value="CANCELLED">Cancelled</option>
             </AutoSubmitSelect>
             <AutoSubmitSelect name="date" defaultValue={date}>
-              <option value="today">Date Today</option>
+              <option value="today">This business day</option>
               <option value="all">All Time</option>
             </AutoSubmitSelect>
           </SearchToolbar>
