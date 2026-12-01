@@ -250,7 +250,7 @@ function customerOrderReducer(
 type CustomerOrderPageProps = {
   authState: "guest" | "customer" | "blocked";
   accountName?: string;
-  tableOrderContext?: { token: string; tableName: string };
+  tableOrderContext?: { token: string; tableId: string; tableName: string };
 };
 
 export default function CustomerOrderPage({
@@ -283,6 +283,7 @@ export default function CustomerOrderPage({
   const [signInOpen, setSignInOpen] = useState(false);
   const [signInError, setSignInError] = useState("");
   const [draftReady, setDraftReady] = useState(false);
+  const qrTableId = tableOrderContext?.tableId ?? null;
   const restoredRef = useRef(false);
   const checkoutKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -358,7 +359,7 @@ export default function CustomerOrderPage({
   useEffect(() => {
     if (loading || catalogError || restoredRef.current) return;
     restoredRef.current = true;
-    const restored = restoreCustomerOrderDraft(productsAll, baristas);
+    const restored = restoreCustomerOrderDraft(productsAll, baristas, qrTableId);
     if (restored) {
       replaceCart(restored.cart);
       const issues = [
@@ -380,23 +381,24 @@ export default function CustomerOrderPage({
         error: issues.join(" "),
       });
     }
-    const fulfillment = tableOrderContext ? null : restoreCustomerFulfillment();
+    const fulfillment = qrTableId ? null : restoreCustomerFulfillment();
     if (fulfillment) dispatchOrderState({ type: "fulfillmentChanged", ...fulfillment });
     setDraftReady(true);
-  }, [loading, catalogError, productsAll, baristas, replaceCart, accountName, tableOrderContext]);
+  }, [loading, catalogError, productsAll, baristas, replaceCart, accountName, qrTableId]);
 
   useEffect(() => {
     if (!draftReady) return;
     if (cart.length === 0) {
-      clearCustomerOrderDraft();
+      clearCustomerOrderDraft(qrTableId);
       return;
     }
-    if (!tableOrderContext) saveCustomerFulfillment(orderState.orderType, orderState.tableId);
+    if (!qrTableId) saveCustomerFulfillment(orderState.orderType, orderState.tableId);
     saveCustomerOrderDraft(
       cart,
       orderState.customerName,
       orderState.customerPhone,
       orderState.orderNote,
+      qrTableId,
     );
   }, [
     draftReady,
@@ -406,7 +408,7 @@ export default function CustomerOrderPage({
     orderState.orderNote,
     orderState.orderType,
     orderState.tableId,
-    tableOrderContext,
+    qrTableId,
   ]);
 
   useAos(
@@ -419,7 +421,7 @@ export default function CustomerOrderPage({
   );
 
   function resetKiosk() {
-    clearCustomerOrderDraft();
+    clearCustomerOrderDraft(qrTableId);
     clearCart();
     dispatchOrderState({ type: "reset" });
     dispatchOrderState({ type: "customerNameChanged", customerName: accountName });
@@ -594,6 +596,7 @@ export default function CustomerOrderPage({
       orderState.customerName,
       orderState.customerPhone,
       orderState.orderNote,
+      qrTableId,
     );
     if (!saved) {
       setSignInError(
@@ -686,7 +689,7 @@ export default function CustomerOrderPage({
         onChangeQuantity={changeQuantity}
         onRemove={removeFromCart}
         onClearCart={() => {
-          clearCustomerOrderDraft();
+          clearCustomerOrderDraft(qrTableId);
           clearCart();
           dispatchOrderState({ type: "cartCleared" });
         }}

@@ -45,12 +45,14 @@ export default async function TableOrderPage({ params }: TableOrderPageProps) {
 
   return (
     <CustomerOrderPage
+      key={table.id}
       accountName={user?.fullName ?? ""}
       authState={
         !user ? "guest" : user.role === "CUSTOMER" && user.isActive ? "customer" : "blocked"
       }
       tableOrderContext={{
         token,
+        tableId: table.id,
         tableName: table.name,
       }}
     />

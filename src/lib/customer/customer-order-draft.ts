@@ -15,16 +15,30 @@ type DraftItem = {
 };
 type Draft = {
   version: 1;
+  qrTableId?: string;
   items: DraftItem[];
   customerName: string;
   customerPhone: string;
   orderNote: string;
 };
 
-export function clearCustomerOrderDraft() {
+function readDraft(): Partial<Draft> | null {
   try {
+    const stored = sessionStorage.getItem(DRAFT_KEY);
+    if (!stored) return null;
+    const parsed: unknown = JSON.parse(stored);
+    return parsed && typeof parsed === "object" ? (parsed as Partial<Draft>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearCustomerOrderDraft(qrTableId?: string | null) {
+  try {
+    const draft = readDraft();
+    if (qrTableId !== undefined && draft && (draft.qrTableId ?? null) !== qrTableId) return;
     sessionStorage.removeItem(DRAFT_KEY);
-    sessionStorage.removeItem("customer-fulfillment-v1");
+    if (!qrTableId) sessionStorage.removeItem("customer-fulfillment-v1");
   } catch {
     // Storage can be disabled by the browser.
   }
@@ -35,9 +49,11 @@ export function saveCustomerOrderDraft(
   customerName: string,
   customerPhone: string,
   orderNote: string,
+  qrTableId: string | null = null,
 ): boolean {
   const draft: Draft = {
     version: 1,
+    ...(qrTableId ? { qrTableId } : {}),
     items: cart.map((item) => ({
       productId: item.id,
       quantity: item.quantity,
@@ -170,18 +186,16 @@ function restoreLine(
 export function restoreCustomerOrderDraft(
   products: Product[],
   baristas: StaffSummary[],
+  qrTableId: string | null = null,
 ) {
-  let parsed: unknown;
-  try {
-    const stored = sessionStorage.getItem(DRAFT_KEY);
-    if (!stored) return null;
-    parsed = JSON.parse(stored);
-  } catch {
+  const draft = readDraft();
+  if (
+    draft?.version !== 1 ||
+    !Array.isArray(draft.items) ||
+    (draft.qrTableId ?? null) !== qrTableId
+  ) {
     return null;
   }
-  if (!parsed || typeof parsed !== "object") return null;
-  const draft = parsed as Partial<Draft>;
-  if (draft.version !== 1 || !Array.isArray(draft.items)) return null;
 
   const productMap = new Map(products.map((product) => [product.id, product]));
   const baristaMap = new Map(baristas.map((barista) => [barista.id, barista]));

@@ -137,3 +137,19 @@ test("dine-in selection survives OAuth navigation and is cleared with the cart",
   storage.set("customer-fulfillment-v1", '{"orderType":"DELIVERY","tableId":"table-one"}');
   assert.equal(restoreCustomerFulfillment(), null);
 });
+
+test("a QR draft is restored only for the same table", () => {
+  storage.clear();
+  saveCustomerOrderDraft(cart, "Alex", "", "", "table-one");
+
+  assert.equal(restoreCustomerOrderDraft([product], baristas), null);
+  assert.equal(restoreCustomerOrderDraft([product], baristas, "table-two"), null);
+  clearCustomerOrderDraft("table-two");
+  assert.equal(restoreCustomerOrderDraft([product], baristas, "table-one")?.cart.length, 1);
+
+  clearCustomerOrderDraft();
+  assert.equal(restoreCustomerOrderDraft([product], baristas, "table-one"), null);
+  saveCustomerOrderDraft(cart, "Alex", "", "");
+  assert.equal(restoreCustomerOrderDraft([product], baristas, "table-one"), null);
+  assert.equal(restoreCustomerOrderDraft([product], baristas)?.cart.length, 1);
+});
