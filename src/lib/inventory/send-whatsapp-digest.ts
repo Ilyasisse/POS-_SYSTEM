@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import twilio from "twilio";
 import { prisma } from "@/lib/prisma";
+import { canonicalUnitLabel } from "./inventory-domain";
 import {
   formatInventoryWhatsAppDigest,
   inventoryDigestDate,
@@ -42,6 +43,7 @@ export async function sendInventoryWhatsAppDigest(now = new Date()) {
         stockQty: true,
         lowStockThreshold: true,
         unit: true,
+        canonicalUnit: true,
       },
     }),
     prisma.product.findMany({
@@ -56,11 +58,15 @@ export async function sendInventoryWhatsAppDigest(now = new Date()) {
   ]);
 
   const items: LowStockDigestItem[] = [
-    ...supplies.map((item) => ({ ...item, kind: "Supply" as const })),
+    ...supplies.map((item) => ({
+      ...item,
+      kind: "Supply" as const,
+      unit: item.canonicalUnit ? canonicalUnitLabel(item.canonicalUnit) : item.unit,
+    })),
     ...products.map((item) => ({
       ...item,
       kind: "Product" as const,
-      unit: item.canonicalUnit.toLowerCase(),
+      unit: canonicalUnitLabel(item.canonicalUnit),
     })),
   ]
     .filter(
