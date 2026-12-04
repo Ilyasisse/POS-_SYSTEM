@@ -1,0 +1,38 @@
+name: Scheduler lease regression
+
+on:
+  pull_request:
+    paths:
+      - "src/app/api/cron/supplier-order-schedules/**"
+      - "src/lib/supplier-orders/**"
+      - "src/lib/cafeteria/**"
+      - "prisma/**"
+      - "tests/integration/cafeteria-isolation.test.mjs"
+      - "tests/integration/scheduler-lease.test.mjs"
+      - "tests/integration/supplier-order-cron-ownership.test.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/scheduler-lease.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lease:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://test:test@localhost:5432/test
+      DIRECT_URL: postgresql://test:test@localhost:5432/test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: >-
+          node --test
+          tests/integration/cafeteria-isolation.test.mjs
+          tests/integration/scheduler-lease.test.mjs
+          tests/integration/supplier-order-cron-ownership.test.mjs
