@@ -3,10 +3,13 @@ name: Scheduler lease regression
 on:
   pull_request:
     paths:
+      - "src/app/api/cron/supplier-order-schedules/**"
       - "src/lib/supplier-orders/**"
       - "src/lib/cafeteria/**"
       - "prisma/**"
+      - "tests/integration/cafeteria-isolation.test.mjs"
       - "tests/integration/scheduler-lease.test.mjs"
+      - "tests/integration/supplier-order-cron-ownership.test.mjs"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/scheduler-lease.yml"
@@ -28,4 +31,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run prisma:generate
-      - run: node --test tests/integration/scheduler-lease.test.mjs
+      - run: >-
+          node --test
+          tests/integration/cafeteria-isolation.test.mjs
+          tests/integration/scheduler-lease.test.mjs
+          tests/integration/supplier-order-cron-ownership.test.mjs

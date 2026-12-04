@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import "tsx";
@@ -45,7 +45,8 @@ const hooks = registerHooks({
     return nextLoad(url, context);
   },
 });
-const schedulerModule = await import("../../src/lib/supplier-orders/scheduler-execution.ts");
+const require = createRequire(import.meta.url);
+const schedulerModule = require("../../src/lib/supplier-orders/scheduler-execution.ts");
 const execute =
   schedulerModule.executeExclusiveSupplierOrderSchedulerOperation ??
   schedulerModule.default?.executeExclusiveSupplierOrderSchedulerOperation;

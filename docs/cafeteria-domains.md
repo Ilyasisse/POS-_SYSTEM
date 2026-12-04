@@ -60,10 +60,18 @@ cafeteria:<id>:report-invalidations. Consumers must use these private topics;
 the old shared topics are blocked. Authorization checks active Staff membership,
 not editable user_metadata.
 
-Background jobs and scripts must run within withCafeteria(id, work). HTTP cron and
-webhook requests must use the corresponding configured cafeteria domain. Existing
-provider credentials remain hosting environment configuration; verify each
-cafeteria's provider setup before enabling its payments and scheduled messaging.
+Background jobs and scripts must run within `withCafeteria(id, work)`. Webhooks
+and ordinary cron requests use the configured cafeteria domain. For the supplier
+scheduler only, set `SUPPLIER_ORDER_CRON_CAFETERIA_ID` to the active café's ID
+(for example, `mashallah`) if an authenticated cron caller uses a Vercel or other
+hosting alias. Configure it in the server environment, not the request. Leave it
+unset on a shared deployment that uses each cafe's mapped domain to route its
+own cron; a configured ID always takes precedence and an invalid or inactive ID
+fails rather than switching cafes. This scope covers the lease and every
+processor transaction (including nested recipients and purchase order items).
+Verify the config and a complete run on staging with test credentials before
+enabling scheduled messaging. Reconcile existing orders before replaying a run.
+Existing provider credentials remain hosting environment configuration.
 
 ## Verification still required before merging
 
