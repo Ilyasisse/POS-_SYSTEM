@@ -1,5 +1,6 @@
 "use client";
 
+import "aos/dist/aos.css";
 import { useEffect } from "react";
 
 const aosOptions = {

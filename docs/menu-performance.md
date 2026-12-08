@@ -4,8 +4,9 @@ The menu should show its header, hero, and navigation while database-backed prod
 
 ## Where to make changes
 
-- `src/app/menu/page.tsx` composes the route. Its Suspense boundary contains only the database-backed menu.
-- `src/app/menu/_components` contains route-only chrome, the static hero/footer, the product loading state, and the async data wrapper.
+- `src/app/menu/layout.tsx` keeps the header, hero, and footer outside the automatic page loading boundary.
+- `src/app/menu/page.tsx` supplies metadata and the product loading component. The route stays dynamic so products and availability are read on each request.
+- `src/app/menu/_components` contains route-only chrome, the static hero/footer, the product loading state, and the async server wrapper that reads the catalog.
 - `src/components/menu/MenuShowcase.tsx` owns category selection and load-more state. Category IDs identify tabs; slugs are display metadata and need not be unique.
 - `src/lib/menu/menu-data.ts` loads categories/products and paid-order quantities, prepares category groups, and selects featured products.
 - `src/lib/menu/menu-config.ts` holds the existing cafe name and local hero path.
@@ -34,6 +35,23 @@ The neutral fallback is `IMG_Products/placeholder/product-fallback.webp`. The he
 Use a full public R2 URL with no query string or fragment in the existing product image field, for example `https://photos.example.com/products/drinks/tea.webp`. Copy photos to R2 and update their URLs one at a time. Products that still point to Supabase continue using Supabase. Existing signed/public Supabase URLs and Supabase bucket-relative paths remain readable. Use a new filename when replacing an image because browser, CDN, and Next.js optimized-image caches can retain old contents.
 
 R2 delivery uses the public URL directly and requires no R2 credentials. Supabase URL generation uses the public project URL and anonymous key. The app continues to store a single value per product in `imageUrl`.
+
+## December 8 hero boundary fix
+
+The menu layout renders its header, hero, and footer outside the page's automatic `loading.tsx` boundary. The page and its loading state cover only products. Products remain server-rendered using request-time `getMenuData()`; no public catalog API, browser-only catalog, cross-request data cache, or Cache Components flag was introduced.
+
+The baseline places the hero beneath a hidden streamed boundary (`div#S:0`). The new layout makes it visible without boundary reveal JavaScript. This is a structural improvement, not proof that the boundary caused the historical Safari LCP. Chromium can reveal the original boundary before its nested product request finishes.
+
+AOS CSS is imported by the animation hook rather than the root layout. Existing animation consumers retain their styles. The hero retains its preload and has explicit high fetch priority. The homepage redirect is unchanged.
+
+See `docs/investigations/menu-lcp-20261208.md` for measured results and limitations. Reproduce the comparison in an idle task worktree:
+
+```sh
+npm install --prefix /tmp/menu-lcp-tools playwright-core @sparticuz/chromium
+MENU_LCP_TOOL_DIR=/tmp/menu-lcp-tools node scripts/performance/menu-lcp.cjs
+```
+
+The harness temporarily replaces the server catalog wrapper with a public fixture and compares the original and updated boundaries using zero and three-second server delays. It restores all sources in `finally` and finishes with a real production build. Do not edit or run another build concurrently. Measurements and build logs are ignored under `.next-lcp-results/`. The comparison holds stylesheet and hero priority changes constant, isolating the boundary structure. It uses dummy configuration and no real database; authentication requests to the dummy Supabase host can log DNS errors and are not production measurements.
 
 ## Rendering and performance
 
