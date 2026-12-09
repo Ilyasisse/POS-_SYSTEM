@@ -5,7 +5,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { Prisma } from "@prisma/client";
 import { preparePaymentRequestLines } from "../../src/lib/payments/payment-request-lines";
-import { assertTableTransferAllowed } from "../../src/lib/cashier/table-transfer-validation";
+import { assertTableTransferAllowed } from "../../src/lib/cashier/tables/table-transfer.validation";
 
 const valid = {
   sourceTableId: "table-1",
@@ -54,10 +54,11 @@ function loadService(path: string, prisma: unknown) {
   vm.runInNewContext(code, {
     module: loadedModule, exports: loadedModule.exports,
     require: (name: string) => {
+      if (name === "server-only") return {};
       if (name === "@prisma/client") return { Prisma };
       if (name === "@/lib/prisma") return { prisma };
-      if (name === "@/lib/cashier/table-transfer-validation") return { assertTableTransferAllowed };
-      if (name === "@/lib/cashier/table-checks") return {};
+      if (name === "@/lib/cashier/tables/table-transfer.validation") return { assertTableTransferAllowed };
+      if (name === "@/lib/cashier/tables/table-checks") return {};
       if (name === "@/lib/payments/payment-request-lines") return { preparePaymentRequestLines };
       throw new Error(`Unexpected dependency: ${name}`);
     },
@@ -68,7 +69,7 @@ function loadService(path: string, prisma: unknown) {
 test("moving service locks active payer rows before orders and moves partial requests", async () => {
   const payer = { tableId: valid.sourceTableId, status: "PARTIALLY_MATCHED" };
   const locked: string[] = [];
-  const service = loadService("src/lib/cashier/table-transfer.ts", {
+  const service = loadService("src/lib/cashier/tables/table-transfer.service.ts", {
     $transaction: async (run: (tx: unknown) => Promise<unknown>) => run({
       $queryRaw: async (query: Prisma.Sql) => { locked.push(query.sql); return []; },
       table: { findMany: async () => [{ id: valid.sourceTableId }, { id: valid.targetTableId }] },

@@ -1,6 +1,6 @@
 import { Prisma, type PaymentMethod } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { closeSettledTableChecks } from "@/lib/cashier/table-checks";
+import { closeSettledTableChecks } from "@/lib/cashier/tables/table-checks";
 import {
   preparePaymentRequestLines,
   type PaymentRequestLineDraft,

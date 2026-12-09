@@ -1,4 +1,4 @@
-import CashierOrderExperience from "@/components/cashier/CashierOrderExperience";
+import CashierOrderExperience from "@/components/cashier/order/CashierOrderExperience";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 

@@ -20,7 +20,7 @@ import {
   getEffectiveStation,
   type PermissionUser,
 } from "@/lib/auth/permissions";
-import { resolveTableCheckIdentity } from "@/lib/cashier/table-checks";
+import { resolveTableCheckIdentity } from "@/lib/cashier/tables/table-checks";
 import { calculateKitchenPreparationMetric } from "@/lib/kitchen/kitchen-metrics";
 import { filterPrintableKitchenTicket } from "@/lib/kitchen/kitchen-print";
 

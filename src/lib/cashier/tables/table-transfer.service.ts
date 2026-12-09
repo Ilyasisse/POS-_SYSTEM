@@ -1,6 +1,8 @@
+import "server-only";
+
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { assertTableTransferAllowed } from "@/lib/cashier/table-transfer-validation";
+import { assertTableTransferAllowed } from "@/lib/cashier/tables/table-transfer.validation";
 
 export async function transferOpenTableService(input: {
   sourceTableId: string;

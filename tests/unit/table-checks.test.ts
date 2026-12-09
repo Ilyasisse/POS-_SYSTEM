@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   groupCashierOpenOrders,
   resolveTableCheckIdentity,
-} from "../../src/lib/cashier/table-checks";
+} from "../../src/lib/cashier/tables/table-checks";
 
 test("table-check identity keeps the customer number while exposing each ticket", () => {
   assert.deepEqual(

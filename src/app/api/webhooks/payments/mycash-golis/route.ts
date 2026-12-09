@@ -10,7 +10,7 @@ import {
   type PaymentWebhookOrder,
   type PaymentWebhookStore,
 } from "@/lib/payments/mycash-golis-webhook";
-import { closeSettledTableChecks } from "@/lib/cashier/table-checks";
+import { closeSettledTableChecks } from "@/lib/cashier/tables/table-checks";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
