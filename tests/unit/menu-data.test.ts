@@ -15,7 +15,7 @@ type Product = {
 type Category = { id: string; name: string; products: Product[] };
 type SalesRow = { productId: string; _sum: { qty: number } };
 type Query = {
-  where: { isActive: boolean; products: { some: Availability } };
+  where: { isActive: boolean };
   orderBy: { name: string };
   select: { products: { where: Availability } };
 };
@@ -109,11 +109,11 @@ test("loads eligible categories and ranks every paid sales group", async () => {
   assert.ok(f.calls.categories);
   assert.equal(f.calls.categories.orderBy.name, "asc");
   assert.ok(f.calls.sales);
-  const outer = f.calls.categories.where.products.some;
   const inner = f.calls.categories.select.products.where;
-  assert.equal(outer.isActive, true);
+  assert.equal(f.calls.categories.where.isActive, true);
   assert.equal(inner.isActive, true);
-  assert.equal(outer.OR[1].availabilityRestoresAt.lte, inner.OR[1].availabilityRestoresAt.lte);
+  assert.equal(inner.OR[0].availableForSale, true);
+  assert.ok(inner.OR[1].availabilityRestoresAt.lte instanceof Date);
   assert.equal(f.calls.sales.where.order.status, "PAID");
   assert.deepEqual(Array.from(f.calls.sales.where.productId.in), [
     ...products.map((p) => p.id),
@@ -156,4 +156,25 @@ test("returns empty data for missing configuration, empty results, or errors", a
     assert.equal(data.featuredItems.length, 0);
     assert.equal(f.calls.sales, undefined);
   }
+});
+
+test("omits categories with no eligible products without losing menu ranking", async () => {
+  const f = fixture(
+    [
+      category("empty", "Empty", []),
+      category("tea", "Tea", [product("tea")]),
+      category("unavailable", "Unavailable", []),
+    ],
+    [sales("tea", 2)],
+  );
+  const data = await f.getMenuData();
+  assert.deepEqual(
+    Array.from(data.categories, (item) => item.id),
+    ["tea"],
+  );
+  assert.deepEqual(ids(data.featuredItems), ["tea"]);
+  assert.deepEqual(Array.from(f.calls.sales!.where.productId.in), ["tea"]);
+  const empty = fixture([category("empty", "Empty", [])]);
+  assert.equal((await empty.getMenuData()).hasLiveData, false);
+  assert.equal(empty.calls.sales, undefined);
 });

@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { currentPaymentReceiptUser } from "@/lib/payments/payment-receipt-route-auth";
-import {
-  MACRODROID_GATEWAY_ID,
-  resolveMacrodroidSecret,
-} from "@/lib/payments/macrodroid-auth";
+import { MACRODROID_GATEWAY_ID, resolveMacrodroidSecret } from "@/lib/payments/macrodroid-auth";
 
 export const dynamic = "force-dynamic";
 const STALE_AFTER_MS = 150_000;
@@ -17,10 +14,9 @@ export async function GET() {
   const configured = Boolean(resolveMacrodroidSecret());
   const gateway = await prisma.paymentGatewayStatus.findUnique({
     where: { id: MACRODROID_GATEWAY_ID },
+    select: { lastHeartbeatAt: true, lastReceiptAt: true },
   });
-  const ageMs = gateway
-    ? Math.max(0, Date.now() - gateway.lastHeartbeatAt.getTime())
-    : null;
+  const ageMs = gateway ? Math.max(0, Date.now() - gateway.lastHeartbeatAt.getTime()) : null;
   return NextResponse.json({
     ok: true,
     configured,

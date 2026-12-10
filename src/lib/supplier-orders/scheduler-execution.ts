@@ -45,9 +45,7 @@ const prismaSchedulerLease: SchedulerLeaseOperations = {
   },
 };
 
-export function executeExclusiveSupplierOrderSchedulerOperation<T>(
-  process: () => Promise<T>,
-) {
+export function executeExclusiveSupplierOrderSchedulerOperation<T>(process: () => Promise<T>) {
   return executeWithSupplierOrderSchedulerLease({
     lease: prismaSchedulerLease,
     process,
@@ -57,6 +55,9 @@ export function executeExclusiveSupplierOrderSchedulerOperation<T>(
 // This lease prevents concurrent sends. It cannot provide absolute exactly-once
 // delivery if Twilio accepts a message immediately before the process exits.
 export async function runSupplierOrderScheduler() {
+  if (!isWhatsAppEnabled()) {
+    return { ...(await processScheduledSupplierOrders()), alreadyRunning: false as const };
+  }
   const execution = await executeExclusiveSupplierOrderSchedulerOperation(
     processScheduledSupplierOrders,
   );

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getAdminCatalogCounts } from "@/lib/admin/admin-catalog-counts";
 import Header from "@/components/admin/dashboard/Header";
 import Dashboard from "@/components/admin/dashboard/Dashboard";
 import SupplierPaymentsDue from "@/components/admin/dashboard/SupplierPaymentsDue";
@@ -27,14 +28,7 @@ export default async function AdminPage() {
   const { start: weekStart, end: weekEnd } = getReportingWeekRange(now);
 
   const [
-    // Total number of menu categories.
-    categoryCount,
-    // Total number of products.
-    productCount,
-    // Total number of modifier rows.
-    modifierCount,
-    // Total staff users, excluding customers.
-    staffCount,
+    catalogCounts,
     // Orders created during the current cafe-local day.
     todayOrders,
     // Orders created during the current cafe-local week.
@@ -53,10 +47,7 @@ export default async function AdminPage() {
     // Unsettled finalized-invoice bills due on or before tomorrow.
     supplierBillsDue,
   ] = await Promise.all([
-    prisma.category.count(),
-    prisma.product.count(),
-    prisma.modifier.count(),
-    prisma.staff.count(),
+    getAdminCatalogCounts(),
 
     prisma.order.findMany({
       where: {
@@ -190,10 +181,7 @@ export default async function AdminPage() {
   // Builds seven chart points, one for each day in the current week.
   const chartPoints = Array.from({ length: 7 }, (_, index) => {
     // Defines the inclusive start for this chart day.
-    const dayStart = shiftRange(
-      { start: weekStart, end: weekStart },
-      index,
-    ).start;
+    const dayStart = shiftRange({ start: weekStart, end: weekStart }, index).start;
 
     // Defines the exclusive end for this chart day.
     const dayEnd = new Date(dayStart.getTime() + 22 * 60 * 60 * 1000);
@@ -216,11 +204,11 @@ export default async function AdminPage() {
   return (
     <div className="mx-auto w-full space-y-6 p-4 pb-12 sm:p-6 lg:p-8">
       <Header
-        categoryCount={categoryCount}
-        productCount={productCount}
-        modifierCount={modifierCount}
+        categoryCount={catalogCounts.categories}
+        productCount={catalogCounts.products}
+        modifierCount={catalogCounts.modifiers}
         todayOrders={todayOrders}
-        staffCount={staffCount}
+        staffCount={catalogCounts.staff}
       />
 
       <SupplierPaymentsDue summary={supplierDueSummary} />

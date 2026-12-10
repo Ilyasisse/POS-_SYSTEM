@@ -3,29 +3,16 @@ import AdminShell from "@/components/admin/layout/AdminShell";
 import { getPermissionsForRole, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 import { prisma } from "@/lib/prisma";
+import { getAdminCatalogCounts } from "@/lib/admin/admin-catalog-counts";
 
 type AdminLayoutProps = {
   children: ReactNode;
 };
 
 export default async function AdminLayout({ children }: AdminLayoutProps) {
-  const [
-    currentUser,
-    categoryCount,
-    productCount,
-    modifierCount,
-    modifierGroupCount,
-    staffCount,
-    tableCount,
-    openOrdersCount,
-  ] = await Promise.all([
-    requirePermission(PERMISSIONS.ADMIN_ACCESS),
-    prisma.category.count(),
-    prisma.product.count(),
-    prisma.modifier.count(),
-    prisma.modifierGroup.count(),
-    prisma.staff.count(),
-    prisma.table.count(),
+  const currentUser = await requirePermission(PERMISSIONS.ADMIN_ACCESS);
+  const [catalogCounts, openOrdersCount] = await Promise.all([
+    getAdminCatalogCounts(),
     prisma.order.count({
       where: {
         status: "OPEN",
@@ -42,12 +29,7 @@ export default async function AdminLayout({ children }: AdminLayoutProps) {
         permissions: getPermissionsForRole(currentUser.role),
       }}
       counts={{
-        categories: categoryCount,
-        products: productCount,
-        modifiers: modifierCount,
-        modifierGroups: modifierGroupCount,
-        staff: staffCount,
-        tables: tableCount,
+        ...catalogCounts,
         orders: openOrdersCount,
       }}
     >

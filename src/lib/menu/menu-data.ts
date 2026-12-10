@@ -31,7 +31,6 @@ async function loadLiveMenuData(): Promise<MenuData | null> {
     const categoriesResult = await prisma.category.findMany({
       where: {
         isActive: true,
-        products: { some: { isActive: true, ...availability } },
       },
       orderBy: { name: "asc" },
       select: {
@@ -61,26 +60,29 @@ async function loadLiveMenuData(): Promise<MenuData | null> {
       _sum: { qty: true },
     });
     const scores = new Map(bestSellerRows.map((row) => [row.productId, Number(row._sum.qty ?? 0)]));
-    const categories = categoriesResult.map((category) => {
-      const slug = slugify(category.name);
-      const products = category.products
-        .map(
-          (product) =>
-            ({
-              id: product.id,
-              name: product.name,
-              description: product.description?.trim() || "NOTHING FOUND",
-              price: Number(product.price),
-              categoryName: category.name,
-              categorySlug: slug,
-              imageUrl: getPublicProductImageUrl(product.imageUrl) ?? PRODUCT_FALLBACK_IMAGE_URL,
-              isPopular: product.isPopular,
-              bestSellerScore: scores.get(product.id) ?? 0,
-            }) satisfies MenuProduct,
-        )
-        .sort(compareProducts);
-      return { id: category.id, name: category.name, slug, products };
-    });
+    // Products are already filtered by availability; avoid a second existence probe.
+    const categories = categoriesResult
+      .filter((category) => category.products.length > 0)
+      .map((category) => {
+        const slug = slugify(category.name);
+        const products = category.products
+          .map(
+            (product) =>
+              ({
+                id: product.id,
+                name: product.name,
+                description: product.description?.trim() || "NOTHING FOUND",
+                price: Number(product.price),
+                categoryName: category.name,
+                categorySlug: slug,
+                imageUrl: getPublicProductImageUrl(product.imageUrl) ?? PRODUCT_FALLBACK_IMAGE_URL,
+                isPopular: product.isPopular,
+                bestSellerScore: scores.get(product.id) ?? 0,
+              }) satisfies MenuProduct,
+          )
+          .sort(compareProducts);
+        return { id: category.id, name: category.name, slug, products };
+      });
     const products = categories.flatMap((category) => category.products).sort(compareProducts);
     // Do not backfill featured items when a stronger signal has fewer than four.
     const featuredSource = products.some((product) => product.bestSellerScore > 0)
