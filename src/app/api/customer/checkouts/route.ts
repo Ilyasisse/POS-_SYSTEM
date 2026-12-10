@@ -5,10 +5,14 @@ import { authorizeApi } from "@/lib/auth/api-authorization";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { normalizeCustomerPaymentPhone } from "@/lib/payments/customer-ussd";
 import {
+  describeOnlineOrderingHours,
+  isOnlineOrderingOpen,
+} from "@/lib/customer/online-ordering-hours";
+import type { SelectedModifierLine } from "@/lib/types";
+import {
   ModifierSelectionError,
   validateModifierSelections,
 } from "@/lib/orders/modifier-selection-validation";
-import type { SelectedModifierLine } from "@/lib/types";
 import { selectEffectiveRecipe, snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
 
 type CustomerOrderItemModifierInput = {
@@ -142,6 +146,7 @@ export async function POST(request: Request) {
           id: true,
           name: true,
           price: true,
+          isOpenPrice: true,
           cost: true,
           recipeVersions: {
             where: { isActive: true },
@@ -226,6 +231,13 @@ export async function POST(request: Request) {
       if (!product) {
         return NextResponse.json(
           { error: `Product not found or inactive: ${item.productId}` },
+          { status: 400 },
+        );
+      }
+
+      if (product.isOpenPrice) {
+        return NextResponse.json(
+          { error: `${product.name} must be priced by a cashier.` },
           { status: 400 },
         );
       }
@@ -354,6 +366,32 @@ export async function POST(request: Request) {
           status: existing.status,
         },
       });
+    }
+
+    const cafeSetting = await prisma.cafeSetting.findUnique({
+      where: { id: "default" },
+      select: {
+        onlineOrderingEnabled: true,
+        onlineOrderStartMinute: true,
+        onlineOrderEndMinute: true,
+        timezone: true,
+      },
+    });
+    const onlineOrderingSchedule = {
+      enabled: cafeSetting?.onlineOrderingEnabled ?? true,
+      startMinute: cafeSetting?.onlineOrderStartMinute ?? 0,
+      endMinute: cafeSetting?.onlineOrderEndMinute ?? 0,
+      timezone: cafeSetting?.timezone ?? "Africa/Nairobi",
+    };
+
+    if (!isOnlineOrderingOpen(onlineOrderingSchedule)) {
+      return NextResponse.json(
+        {
+          error: describeOnlineOrderingHours(onlineOrderingSchedule),
+          code: "ONLINE_ORDERING_CLOSED",
+        },
+        { status: 409 },
+      );
     }
 
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
