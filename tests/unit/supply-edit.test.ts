@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "@jest/globals";
 import { supplyEditMapping, supplyInputQuantity } from "../../src/lib/inventory/supply-units";
 import { parseSupplyPurchaseInput } from "../../src/lib/supplies/supply-purchases";
 

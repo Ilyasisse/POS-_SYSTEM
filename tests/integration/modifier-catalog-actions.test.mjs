@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
-import test, { after, beforeEach } from "node:test";
-import "tsx";
+import { jest, test, afterAll as after, beforeEach } from "@jest/globals";
 
 const state = { writes: [], invalidated: [], allowed: true, productCount: 2, usageCount: 0 };
 globalThis.__modifierCatalogRegression = state;
@@ -23,20 +21,15 @@ const aliases = {
   "next/cache": "mock:modifier-cache",
   "next/navigation": "mock:modifier-navigation",
 };
-const hooks = registerHooks({
-  resolve(specifier, context, nextResolve) {
-    return aliases[specifier]
-      ? { url: aliases[specifier], shortCircuit: true }
-      : nextResolve(specifier, context);
-  },
-  load(url, context, nextLoad) {
-    return Object.hasOwn(sources, url)
-      ? { format: "commonjs", source: sources[url], shortCircuit: true }
-      : nextLoad(url, context);
-  },
-});
+for (const [alias, url] of Object.entries(aliases)) {
+  jest.unstable_mockModule(alias, () => {
+    const exports = {};
+    new Function("exports", sources[url])(exports);
+    return exports;
+  });
+}
 after(() => {
-  hooks.deregister();
+  for (const alias of Object.keys(aliases)) jest.unstable_unmockModule(alias);
   delete globalThis.__modifierCatalogRegression;
 });
 beforeEach(() => {
