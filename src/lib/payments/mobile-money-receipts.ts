@@ -4,7 +4,7 @@ import {
   PaymentRequestStatus,
   Prisma,
 } from "@prisma/client";
-import { closeSettledTableChecks } from "@/lib/cashier/table-checks";
+import { closeSettledTableChecks } from "@/lib/cashier/tables/table-checks";
 import { getPaymentReceiptBusinessDayRange } from "@/lib/cashier/cashier-business-day";
 import { prisma } from "@/lib/prisma";
 import { MACRODROID_GATEWAY_ID } from "@/lib/payments/macrodroid-auth";

@@ -6,7 +6,7 @@ import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import {
   closeSettledTableChecks,
   resolveTableCheckIdentity,
-} from "@/lib/cashier/table-checks";
+} from "@/lib/cashier/tables/table-checks";
 import { getPostHogClient } from "@/lib/posthog-server";
 
 type PayOrderBody = {

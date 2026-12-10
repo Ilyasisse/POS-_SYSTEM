@@ -1,3 +1,4 @@
+import { getCashierPaymentRequests } from "@/lib/cashier/payments/payment-requests.queries";
 import { NextResponse } from "next/server";
 import { type PaymentMethod } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -17,21 +18,16 @@ async function currentCashier() {
     where: { id: user.id },
     select: { id: true, fullName: true, role: true, isActive: true },
   });
-  return cashier?.isActive && hasPermission(cashier, PERMISSIONS.PAYMENT_TAKE)
-    ? cashier
-    : null;
+  return cashier?.isActive && hasPermission(cashier, PERMISSIONS.PAYMENT_TAKE) ? cashier : null;
 }
 
 export async function POST(request: Request) {
   const cashier = await currentCashier();
-  if (!cashier)
-    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  if (!cashier) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   try {
     const body = await request.json();
     const rawFallbackMethod = String(body.method ?? "");
-    const fallbackMethod = rawFallbackMethod
-      ? (rawFallbackMethod as PaymentMethod)
-      : undefined;
+    const fallbackMethod = rawFallbackMethod ? (rawFallbackMethod as PaymentMethod) : undefined;
     if (fallbackMethod && !isPaymentMethod(fallbackMethod))
       return NextResponse.json(
         { error: "The default payment method is invalid." },
@@ -81,10 +77,7 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Could not start payment checks.",
+        error: error instanceof Error ? error.message : "Could not start payment checks.",
       },
       { status: 400 },
     );
@@ -93,37 +86,9 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   const cashier = await currentCashier();
-  if (!cashier)
-    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  if (!cashier) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   const batchKey = new URL(request.url).searchParams.get("batchKey")?.trim();
-  if (!batchKey)
-    return NextResponse.json(
-      { error: "batchKey is required." },
-      { status: 400 },
-    );
-  const requests = await prisma.paymentRequest.findMany({
-    where: { batchKey, cashierId: cashier.id },
-    orderBy: { lineIndex: "asc" },
-    include: { payments: { select: { amountPaid: true } } },
-  });
-  return NextResponse.json({
-    ok: true,
-    requests: requests.map((item) => {
-      const paidAmount = item.payments.reduce(
-        (sum, payment) => sum + Number(payment.amountPaid),
-        0,
-      );
-      return {
-        id: item.id,
-        payerName: item.payerName,
-        payerPhone: item.payerPhone,
-        amount: Number(item.expectedAmount),
-        paidAmount,
-        remainingAmount: Math.max(0, Number(item.expectedAmount) - paidAmount),
-        method: item.method,
-        status: item.status,
-        reference: item.providerReference,
-      };
-    }),
-  });
+  if (!batchKey) return NextResponse.json({ error: "batchKey is required." }, { status: 400 });
+  const requests = await getCashierPaymentRequests(batchKey, cashier.id);
+  return NextResponse.json({ ok: true, requests });
 }

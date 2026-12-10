@@ -6,8 +6,8 @@ import { PaymentMethod, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
-import { closeSettledTableChecks } from "@/lib/cashier/table-checks";
-import { transferOpenTableService } from "@/lib/cashier/table-transfer";
+import { closeSettledTableChecks } from "@/lib/cashier/tables/table-checks";
+import { transferOpenTableService } from "@/lib/cashier/tables/table-transfer.service";
 import { getPostHogClient } from "@/lib/posthog-server";
 
 function isPaymentMethod(value: string): value is PaymentMethod {

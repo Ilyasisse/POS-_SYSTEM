@@ -8,7 +8,7 @@ import { createKitchenTicketState } from "@/lib/kitchen/kitchen-tickets";
 import type { SelectedModifierLine } from "@/lib/types";
 import { selectEffectiveRecipe, snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
 import { deductProductInventoryForSale, sendInventoryAlerts } from "@/lib/inventory/inventory";
-import { resolveTableCheckIdentity } from "@/lib/cashier/table-checks";
+import { resolveTableCheckIdentity } from "@/lib/cashier/tables/table-checks";
 import {
   ModifierSelectionError,
   validateModifierSelections,
