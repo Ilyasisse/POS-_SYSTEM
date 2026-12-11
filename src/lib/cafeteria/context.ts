@@ -15,14 +15,19 @@ export const getCafeteria = cache(async () => {
     return cafe;
   }
   const host = normalizeHostname((await headers()).get("host") ?? "");
-  const domain = await database.cafeteriaDomain.findUnique({ where: { hostname: host }, include: { cafeteria: true } });
+  const domain = await database.cafeteriaDomain.findUnique({
+    where: { hostname: host },
+    include: { cafeteria: true },
+  });
   if (domain) {
     if (!domain.cafeteria.isActive) throw new Error("Cafeteria is unavailable.");
     return domain.cafeteria;
   }
   const bootstrapHost = process.env.MASHALLAH_DOMAIN;
-  if ((bootstrapHost && host === normalizeHostname(bootstrapHost)) ||
-      (process.env.NODE_ENV !== "production" && host === "localhost")) {
+  if (
+    (bootstrapHost && host === normalizeHostname(bootstrapHost)) ||
+    (process.env.NODE_ENV !== "production" && host === "localhost")
+  ) {
     const cafe = await database.cafeteria.findUnique({ where: { id: "mashallah" } });
     if (cafe?.isActive) return cafe;
   }
@@ -32,4 +37,10 @@ export const getCafeteria = cache(async () => {
 /** Jobs and scripts must explicitly identify their cafeteria; there is no default tenant. */
 export function withCafeteria<T>(id: string, work: () => T): T {
   return cafeteriaContext.run(id, work);
+}
+
+/** Carry the resolved HTTP tenant through every nested service and transaction. */
+export async function withRequestCafeteria<T>(work: () => T): Promise<Awaited<T>> {
+  const cafeteria = await getCafeteria();
+  return await withCafeteria(cafeteria.id, work);
 }
