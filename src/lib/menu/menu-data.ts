@@ -4,7 +4,47 @@ import {
   PRODUCT_FALLBACK_IMAGE_URL,
 } from "@/lib/products/product-images";
 import type { MenuData, MenuProduct } from "@/types/menu/menu-types";
+import type { PrismaClient } from "@prisma/client";
 import { MENU_CAFE_NAME, MENU_HERO_IMAGE } from "./menu-config";
+
+type SalesScores = ReadonlyMap<string, number>;
+const SALES_SCORE_TTL_MS = 30_000;
+let salesSnapshot: { key: string; scores: SalesScores; expiresAt: number } | undefined;
+let pendingSales: { key: string; promise: Promise<SalesScores> } | undefined;
+
+async function getSalesScores(prisma: PrismaClient, productIds: string[]): Promise<SalesScores> {
+  const key = JSON.stringify([...new Set(productIds)].sort());
+  if (salesSnapshot?.key === key && Date.now() < salesSnapshot.expiresAt) {
+    return salesSnapshot.scores;
+  }
+  if (pendingSales?.key === key) return pendingSales.promise;
+
+  // Only popularity scores may lag by 30 seconds. Prices and availability are
+  // still read on every request. Retain one product-set snapshot per warm process.
+  const request = {
+    key,
+    promise: prisma.orderItem
+      .groupBy({
+        by: ["productId"],
+        where: { productId: { in: productIds }, order: { status: "PAID" } },
+        _sum: { qty: true },
+      })
+      .then(
+        (rows): SalesScores =>
+          new Map(rows.map((row) => [row.productId, Number(row._sum.qty ?? 0)])),
+      ),
+  };
+  pendingSales = request;
+  try {
+    const scores = await request.promise;
+    if (pendingSales === request) {
+      salesSnapshot = { key, scores, expiresAt: Date.now() + SALES_SCORE_TTL_MS };
+    }
+    return scores;
+  } finally {
+    if (pendingSales === request) pendingSales = undefined;
+  }
+}
 
 function slugify(value: string) {
   return value
@@ -54,12 +94,7 @@ async function loadLiveMenuData(): Promise<MenuData | null> {
     );
     if (productIds.length === 0) return null;
 
-    const bestSellerRows = await prisma.orderItem.groupBy({
-      by: ["productId"],
-      where: { productId: { in: productIds }, order: { status: "PAID" } },
-      _sum: { qty: true },
-    });
-    const scores = new Map(bestSellerRows.map((row) => [row.productId, Number(row._sum.qty ?? 0)]));
+    const scores = await getSalesScores(prisma, productIds);
     // Products are already filtered by availability; avoid a second existence probe.
     const categories = categoriesResult
       .filter((category) => category.products.length > 0)

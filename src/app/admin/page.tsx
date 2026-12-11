@@ -1,16 +1,13 @@
 import { prisma } from "@/lib/prisma";
 import { getAdminCatalogCounts } from "@/lib/admin/admin-catalog-counts";
+import { getAdminOrderWindows } from "@/lib/admin/admin-order-windows";
 import Header from "@/components/admin/dashboard/Header";
 import Dashboard from "@/components/admin/dashboard/Dashboard";
 import SupplierPaymentsDue from "@/components/admin/dashboard/SupplierPaymentsDue";
 
 import Status from "@/components/admin/dashboard/Status";
 import { summarizeSupplierBillsDue } from "@/lib/suppliers/supplier-bills";
-import {
-  getBusinessDayRange,
-  getReportingWeekRange,
-  shiftRange,
-} from "@/lib/reports/reporting-calendar";
+import { getReportingWeekRange, shiftRange } from "@/lib/reports/reporting-calendar";
 import {
   averageOrderValue as calculateAverageOrderValue,
   sumMoney,
@@ -24,15 +21,11 @@ const weekdayFormatter = new Intl.DateTimeFormat("en-US", {
 // Renders the admin dashboard page with live Prisma-backed metrics.
 export default async function AdminPage() {
   const now = new Date();
-  const { start: todayStart, end: tomorrowStart } = getBusinessDayRange(now);
   const { start: weekStart, end: weekEnd } = getReportingWeekRange(now);
 
   const [
     catalogCounts,
-    // Orders created during the current cafe-local day.
-    todayOrders,
-    // Orders created during the current cafe-local week.
-    weekOrders,
+    { todayOrders, weekOrders },
     // Supply stock alerts for internal inventory.
     lowStockSupplies,
     whatsappFailedRuns,
@@ -49,32 +42,7 @@ export default async function AdminPage() {
   ] = await Promise.all([
     getAdminCatalogCounts(),
 
-    prisma.order.findMany({
-      where: {
-        createdAt: {
-          gte: todayStart,
-          lt: tomorrowStart,
-        },
-      },
-      select: {
-        id: true,
-        status: true,
-        total: true,
-      },
-    }),
-    prisma.order.findMany({
-      where: {
-        createdAt: {
-          gte: weekStart,
-          lt: weekEnd,
-        },
-      },
-      select: {
-        id: true,
-        total: true,
-        createdAt: true,
-      },
-    }),
+    getAdminOrderWindows(now),
     prisma.inventorySupply.count({
       where: {
         isActive: true,
