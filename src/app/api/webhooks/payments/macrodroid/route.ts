@@ -1,8 +1,6 @@
+import { withRequestCafeteria } from "@/lib/cafeteria/context";
 import { NextResponse } from "next/server";
-import {
-  isExpectedMacrodroidSender,
-  isMacrodroidAuthorized,
-} from "@/lib/payments/macrodroid-auth";
+import { isExpectedMacrodroidSender, isMacrodroidAuthorized } from "@/lib/payments/macrodroid-auth";
 import { ingestMobileMoneyReceipt } from "@/lib/payments/mobile-money-receipts";
 import { autoMatchCustomerReceipt } from "@/lib/payments/customer-checkout";
 
@@ -15,8 +13,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const contentType =
-      request.headers.get("content-type")?.toLowerCase() ?? "";
+    const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
     let sender = request.headers.get("x-sms-sender")?.trim() ?? "";
     let rawMessage = "";
     let receivedAt: Date | undefined;
@@ -34,10 +31,7 @@ export async function POST(request: Request) {
     }
 
     if (!isExpectedMacrodroidSender(sender)) {
-      return NextResponse.json(
-        { error: "The SMS sender is not allowed." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "The SMS sender is not allowed." }, { status: 400 });
     }
     if (!rawMessage.trim() || rawMessage.length > 4096) {
       return NextResponse.json(
@@ -46,36 +40,31 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await ingestMobileMoneyReceipt({
-      sender,
-      rawMessage,
-      receivedAt,
-    });
-    try {
-      await autoMatchCustomerReceipt(result.receipt.id);
-    } catch (matchError) {
-      console.error("Customer payment reconciliation failed:", matchError);
-    }
-    const status = result.duplicate
-      ? 200
-      : result.receipt.status === "NEEDS_REVIEW"
-        ? 202
-        : 201;
+    return await withRequestCafeteria(async () => {
+      const result = await ingestMobileMoneyReceipt({
+        sender,
+        rawMessage,
+        receivedAt,
+      });
+      try {
+        await autoMatchCustomerReceipt(result.receipt.id);
+      } catch (matchError) {
+        console.error("Customer payment reconciliation failed:", matchError);
+      }
+      const status = result.duplicate ? 200 : result.receipt.status === "NEEDS_REVIEW" ? 202 : 201;
 
-    return NextResponse.json(
-      {
-        ok: true,
-        duplicate: result.duplicate,
-        receiptId: result.receipt.id,
-        status: result.receipt.status,
-      },
-      { status },
-    );
+      return NextResponse.json(
+        {
+          ok: true,
+          duplicate: result.duplicate,
+          receiptId: result.receipt.id,
+          status: result.receipt.status,
+        },
+        { status },
+      );
+    });
   } catch (error) {
     console.error("MacroDroid payment receipt error:", error);
-    return NextResponse.json(
-      { error: "Payment receipt could not be stored." },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Payment receipt could not be stored." }, { status: 500 });
   }
 }
