@@ -7,10 +7,7 @@ import {
 } from "@/lib/suppliers/purchase-orders";
 import { assertWhatsAppPdfSize, purchaseOrderPdfMediaPath } from "./pdf-access";
 import { generatePurchaseOrderPdf } from "./purchase-order-pdf";
-import {
-  purchaseOrderPdfInclude,
-  purchaseOrderPdfInput,
-} from "./purchase-order-pdf-snapshot";
+import { purchaseOrderPdfInclude, purchaseOrderPdfInput } from "./purchase-order-pdf-snapshot";
 import {
   advanceRecurringDate,
   aggregateResponseQuantities,
@@ -33,6 +30,52 @@ const UTC_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   dateStyle: "medium",
 });
+
+function emptySchedulerResult(enabled: boolean) {
+  return {
+    enabled,
+    runsCreated: 0,
+    invitations: 0,
+    reminders: 0,
+    finalized: { created: 0, skipped: 0, failed: 0 },
+    supplierMessages: { sent: 0, failed: 0 },
+  };
+}
+
+async function hasScheduledSupplierOrderWork(now: Date) {
+  // This is only a no-work fast path. Run-level checks may return false positives;
+  // every mutating stage still applies its schedule, status and claim predicates.
+  const rows = await prisma.$queryRaw<Array<{ hasWork: boolean }>>(Prisma.sql`
+    SELECT (
+      EXISTS (
+        SELECT 1
+        FROM "SupplierOrderSchedule" AS schedule
+        WHERE schedule."deletedAt" IS NULL
+          AND schedule."isActive" = TRUE
+          AND schedule."nextInviteAt" <= ${now}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "SupplierOrderRun" AS run
+        WHERE run."status" IN ('SCHEDULED', 'COLLECTING')
+          AND run."inviteAt" <= ${now}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "SupplierOrderRun" AS run
+        WHERE run."status" IN ('SCHEDULED', 'COLLECTING')
+          AND run."supplierSendAt" <= ${now}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "SupplierOrderRun" AS run
+        WHERE run."status" = 'FINALIZING'
+          AND run."purchaseOrderId" IS NOT NULL
+      )
+    ) AS "hasWork"
+  `);
+  return rows[0]?.hasWork ?? false;
+}
 
 function linkSecret() {
   const value = process.env.SUPPLIER_ORDER_LINK_SECRET?.trim();
@@ -78,7 +121,6 @@ async function createDueRuns(now: Date) {
           },
         },
       },
-      _count: { select: { runs: true } },
     },
     take: 50,
   });
@@ -91,9 +133,7 @@ async function createDueRuns(now: Date) {
     if (!schedule.supplier.isActive || !supplierPhone) continue;
     const activeRecipients = schedule.recipients.flatMap((recipient) => {
       const phone = normalizeE164Phone(recipient.user.phoneNumber ?? "");
-      return recipient.user.isActive && phone
-        ? [{ user: recipient.user, phone }]
-        : [];
+      return recipient.user.isActive && phone ? [{ user: recipient.user, phone }] : [];
     });
     if (activeRecipients.length === 0) continue;
 
@@ -149,10 +189,13 @@ async function createDueRuns(now: Date) {
           },
         });
         if (claimed.count !== 1) return false;
+        const runCount = await tx.supplierOrderRun.count({
+          where: { scheduleId: schedule.id },
+        });
         await tx.supplierOrderRun.create({
           data: {
             scheduleId: schedule.id,
-            sequence: schedule._count.runs + 1,
+            sequence: runCount + 1,
             supplierId: schedule.supplier.id,
             supplierName: schedule.supplier.name,
             supplierPhone,
@@ -206,10 +249,7 @@ async function attemptEmployeeMessage(
   )
     return false;
   if (delivery.attempts >= MAX_DELIVERY_ATTEMPTS) return false;
-  if (
-    delivery.lastAttemptAt &&
-    now.getTime() - delivery.lastAttemptAt.getTime() < RETRY_AFTER_MS
-  )
+  if (delivery.lastAttemptAt && now.getTime() - delivery.lastAttemptAt.getTime() < RETRY_AFTER_MS)
     return false;
 
   try {
@@ -219,10 +259,7 @@ async function attemptEmployeeMessage(
       to: recipient.phone,
       employeeName: recipient.employeeName,
       supplierName: recipient.run.supplierName,
-      deadline: deadlineLabel(
-        recipient.run.supplierSendAt,
-        recipient.run.timeZone,
-      ),
+      deadline: deadlineLabel(recipient.run.supplierSendAt, recipient.run.timeZone),
       token: deriveRecipientToken(recipient.id, linkSecret()),
       reminder,
     });
@@ -257,9 +294,7 @@ async function attemptEmployeeMessage(
         lastAttemptAt: now,
         failedAt: now,
         errorMessage:
-          error instanceof Error
-            ? error.message.slice(0, 1000)
-            : "WhatsApp delivery failed.",
+          error instanceof Error ? error.message.slice(0, 1000) : "WhatsApp delivery failed.",
       },
     });
     return false;
@@ -341,8 +376,7 @@ async function finalizeRun(runId: string, now: Date) {
               data: {
                 status: "FAILED",
                 finalizedAt: now,
-                failureReason:
-                  "No employee invitation was delivered before the deadline.",
+                failureReason: "No employee invitation was delivered before the deadline.",
               },
             });
             return "failed" as const;
@@ -369,9 +403,7 @@ async function finalizeRun(runId: string, now: Date) {
           },
         });
         if (catalogItems.length !== quantities.size) {
-          throw new Error(
-            "A selected supplier catalog item is no longer available.",
-          );
+          throw new Error("A selected supplier catalog item is no longer available.");
         }
         const lines = catalogItems.map((item) => {
           const itemName = item.product?.isActive
@@ -379,8 +411,7 @@ async function finalizeRun(runId: string, now: Date) {
             : item.inventorySupply?.isActive
               ? item.inventorySupply.name
               : null;
-          if (!itemName)
-            throw new Error("A selected catalog item is inactive.");
+          if (!itemName) throw new Error("A selected catalog item is inactive.");
           const quantity = quantities.get(item.id) as Prisma.Decimal;
           return {
             supplierCatalogItemId: item.id,
@@ -388,10 +419,7 @@ async function finalizeRun(runId: string, now: Date) {
             itemUnit: item.unit,
             quantity,
             unitPrice: item.unitPrice,
-            lineTotal: calculateSupplierPurchaseOrderLineTotal(
-              quantity,
-              item.unitPrice,
-            ),
+            lineTotal: calculateSupplierPurchaseOrderLineTotal(quantity, item.unitPrice),
           };
         });
         const order = await tx.supplierPurchaseOrder.create({
@@ -510,18 +538,14 @@ async function sendFinalizedOrders(now: Date) {
     }
     if (
       delivery.attempts >= MAX_DELIVERY_ATTEMPTS ||
-      (delivery.lastAttemptAt &&
-        now.getTime() - delivery.lastAttemptAt.getTime() < RETRY_AFTER_MS)
+      (delivery.lastAttemptAt && now.getTime() - delivery.lastAttemptAt.getTime() < RETRY_AFTER_MS)
     )
       continue;
     try {
       const config = readWhatsAppConfig();
       const pdf = await generatePurchaseOrderPdf(purchaseOrderPdfInput(order));
       assertWhatsAppPdfSize(pdf);
-      const mediaPath = purchaseOrderPdfMediaPath(
-        delivery.id,
-        order.orderNumber,
-      );
+      const mediaPath = purchaseOrderPdfMediaPath(delivery.id, order.orderNumber);
       const messageId = await sendSupplierPurchaseOrder({
         config,
         to: run.supplierPhone,
@@ -585,15 +609,9 @@ async function sendFinalizedOrders(now: Date) {
 
 export async function processScheduledSupplierOrders(now = new Date()) {
   if (!isWhatsAppEnabled()) {
-    return {
-      enabled: false,
-      runsCreated: 0,
-      invitations: 0,
-      reminders: 0,
-      finalized: { created: 0, skipped: 0, failed: 0 },
-      supplierMessages: { sent: 0, failed: 0 },
-    };
+    return emptySchedulerResult(false);
   }
+  if (!(await hasScheduledSupplierOrderWork(now))) return emptySchedulerResult(true);
   const runsCreated = await createDueRuns(now);
   const employeeMessages = await sendDueEmployeeMessages(now);
   const finalized = await finalizeDueRuns(now);

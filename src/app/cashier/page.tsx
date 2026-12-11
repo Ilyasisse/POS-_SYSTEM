@@ -1,7 +1,6 @@
 "use server";
 
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 import {
@@ -9,6 +8,7 @@ import {
   getCashierBusinessDayRange,
 } from "@/lib/cashier/cashier-business-day";
 import { groupCashierOpenOrders } from "@/lib/cashier/table-checks";
+import { getCashierTableSnapshot } from "@/lib/cashier/cashier-table-snapshot";
 import { canShowEqualBillSplit } from "@/lib/payments/equal-bill-split-flag";
 import CashierLiveSync from "@/components/cashier/CashierLiveSync";
 import CashierPaymentDialog from "@/components/cashier/CashierPaymentDialog";
@@ -116,57 +116,8 @@ export default async function CashierPage({ searchParams }: CashierPageProps) {
   const orderNotice = getOrderStatusMessage(params?.orderStatus);
   const notice = paymentNotice ?? transferNotice ?? orderNotice;
 
-  const [tables, availableTables] = await Promise.all([
-    prisma.table.findMany({
-      where: {
-        isActive: true,
-        orders: {
-          some: {
-            status: "OPEN",
-            type: "DINE_IN",
-          },
-        },
-      },
-      orderBy: { name: "asc" },
-      include: {
-        orders: {
-          where: {
-            status: "OPEN",
-            type: "DINE_IN",
-          },
-          orderBy: { createdAt: "desc" },
-          include: {
-            cashier: { select: { fullName: true } },
-            tableCheck: { select: { checkNumber: true } },
-            orderItems: {
-              select: {
-                id: true,
-                productName: true,
-                qty: true,
-              },
-              orderBy: { createdAt: "asc" },
-            },
-            payments: {
-              select: { amountPaid: true },
-            },
-          },
-        },
-      },
-    }),
-    prisma.table.findMany({
-      where: {
-        isActive: true,
-        orders: {
-          none: {
-            status: "OPEN",
-            type: "DINE_IN",
-          },
-        },
-      },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-  ]);
+  const { occupiedTables: tables, availableTables } =
+    await getCashierTableSnapshot();
 
   const openChecksByTable = new Map(
     tables.map((table) => [

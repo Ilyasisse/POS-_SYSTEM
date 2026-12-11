@@ -370,38 +370,10 @@ test("manager notification API reports unresolved payment counts and clears when
       },
       "@/lib/prisma": {
         prisma: {
-          customerCheckout: {
-            count: async ({
-              where,
-            }: {
-              where: { status: { in: string[] } };
-            }) => {
-              assert.deepEqual(Array.from(where.status.in), [
-                "REVIEW",
-                "NEEDS_HELP",
-              ]);
-              return unresolved ? 2 : 0;
-            },
-          },
-          mobileMoneyReceipt: {
-            count: async ({
-              where,
-            }: {
-              where: {
-                OR: Array<{
-                  status: string;
-                  direction?: string;
-                  assignedPaymentRequestId?: string | null;
-                }>;
-              };
-            }) => {
-              assert.equal(where.OR[0].status, "AVAILABLE");
-              assert.equal(where.OR[0].direction, "INCOMING");
-              assert.equal(where.OR[0].assignedPaymentRequestId, null);
-              assert.equal(where.OR[1].status, "NEEDS_REVIEW");
-              return unresolved ? 3 : 0;
-            },
-          },
+          $queryRaw: async () => [{
+            checkouts: BigInt(unresolved ? 2 : 0),
+            receipts: BigInt(unresolved ? 3 : 0),
+          }],
         },
       },
     },

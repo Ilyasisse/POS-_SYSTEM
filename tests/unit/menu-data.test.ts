@@ -15,7 +15,7 @@ type Product = {
 type Category = { id: string; name: string; products: Product[] };
 type SalesRow = { productId: string; _sum: { qty: number } };
 type Query = {
-  where: { isActive: boolean; products: { some: Availability } };
+  where: { isActive: boolean };
   orderBy: { name: string };
   select: { products: { where: Availability } };
 };
@@ -39,13 +39,33 @@ type Result = {
 function fixture(
   categories: Category[],
   rows: SalesRow[] = [],
-  options: { database?: boolean; fail?: boolean } = {},
+  options: {
+    database?: boolean;
+    fail?: boolean;
+    failSales?: boolean;
+    salesGate?: Promise<void>;
+  } = {},
 ) {
-  const calls: { categories?: Query; sales?: SalesQuery } = {};
+  let now = 0;
+  class Clock extends Date {
+    static now() {
+      return now;
+    }
+  }
+  const calls: {
+    categories?: Query;
+    sales?: SalesQuery;
+    categoryReads: number;
+    salesReads: number;
+  } = {
+    categoryReads: 0,
+    salesReads: 0,
+  };
   const prisma = {
     category: {
       findMany: async (args: Query) => {
         calls.categories = args;
+        calls.categoryReads++;
         if (options.fail) throw new Error("database unavailable");
         return categories;
       },
@@ -53,6 +73,9 @@ function fixture(
     orderItem: {
       groupBy: async (args: SalesQuery) => {
         calls.sales = args;
+        calls.salesReads++;
+        await options.salesGate;
+        if (options.failSales) throw new Error("sales query failed");
         return rows;
       },
     },
@@ -77,11 +100,17 @@ function fixture(
   vm.runInNewContext(output, {
     exports,
     require: (name: string) => dependencies[name],
-    Date,
+    Date: Clock,
     process: { env: { DATABASE_URL: options.database === false ? "" : "test" } },
     console: { error: () => {} },
   });
-  return { getMenuData: exports.getMenuData as () => Promise<Result>, calls };
+  return {
+    getMenuData: exports.getMenuData as () => Promise<Result>,
+    calls,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
 }
 
 function product(id: string, name = id, isPopular = false) {
@@ -109,11 +138,11 @@ test("loads eligible categories and ranks every paid sales group", async () => {
   assert.ok(f.calls.categories);
   assert.equal(f.calls.categories.orderBy.name, "asc");
   assert.ok(f.calls.sales);
-  const outer = f.calls.categories.where.products.some;
   const inner = f.calls.categories.select.products.where;
-  assert.equal(outer.isActive, true);
+  assert.equal(f.calls.categories.where.isActive, true);
   assert.equal(inner.isActive, true);
-  assert.equal(outer.OR[1].availabilityRestoresAt.lte, inner.OR[1].availabilityRestoresAt.lte);
+  assert.equal(inner.OR[0].availableForSale, true);
+  assert.ok(inner.OR[1].availabilityRestoresAt.lte instanceof Date);
   assert.equal(f.calls.sales.where.order.status, "PAID");
   assert.deepEqual(Array.from(f.calls.sales.where.productId.in), [
     ...products.map((p) => p.id),
@@ -156,4 +185,96 @@ test("returns empty data for missing configuration, empty results, or errors", a
     assert.equal(data.featuredItems.length, 0);
     assert.equal(f.calls.sales, undefined);
   }
+});
+
+test("omits categories with no eligible products without losing menu ranking", async () => {
+  const f = fixture(
+    [
+      category("empty", "Empty", []),
+      category("tea", "Tea", [product("tea")]),
+      category("unavailable", "Unavailable", []),
+    ],
+    [sales("tea", 2)],
+  );
+  const data = await f.getMenuData();
+  assert.deepEqual(
+    Array.from(data.categories, (item) => item.id),
+    ["tea"],
+  );
+  assert.deepEqual(ids(data.featuredItems), ["tea"]);
+  assert.deepEqual(Array.from(f.calls.sales!.where.productId.in), ["tea"]);
+  const empty = fixture([category("empty", "Empty", [])]);
+  assert.equal((await empty.getMenuData()).hasLiveData, false);
+  assert.equal(empty.calls.sales, undefined);
+});
+
+test("menu refreshes prices and eligible products while reusing paid ranking for 30 seconds", async () => {
+  const tea = product("tea");
+  const rows = [sales("tea", 1)];
+  const entries = [tea];
+  const f = fixture([category("c", "Tea", entries)], rows);
+  await f.getMenuData();
+  tea.price = "7.50";
+  rows[0]._sum.qty = 5;
+  f.advance(29_999);
+  let data = await f.getMenuData();
+  assert.equal(data.products[0].price, 7.5);
+  assert.equal((data.products[0] as MenuProduct & { bestSellerScore: number }).bestSellerScore, 1);
+  assert.equal(f.calls.categoryReads, 2);
+  assert.equal(f.calls.salesReads, 1);
+  f.advance(1);
+  data = await f.getMenuData();
+  assert.equal((data.products[0] as MenuProduct & { bestSellerScore: number }).bestSellerScore, 5);
+  assert.equal(f.calls.salesReads, 2);
+  entries.push(product("coffee"));
+  await f.getMenuData();
+  assert.equal(f.calls.salesReads, 3);
+  entries.reverse();
+  await f.getMenuData();
+  assert.equal(f.calls.salesReads, 3);
+  entries.splice(0, 1);
+  await f.getMenuData();
+  assert.equal(f.calls.salesReads, 4);
+});
+
+test("concurrent menu requests share ranking work and expiry begins at completion", async () => {
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const f = fixture([category("c", "Tea", [product("tea")])], [sales("tea", 1)], {
+    salesGate: gate,
+  });
+  const requests = Array.from({ length: 20 }, () => f.getMenuData());
+  // Allow the dynamic Prisma import and category reads to reach the sales gate.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(f.calls.salesReads, 1);
+  f.advance(60_000);
+  finish();
+  assert.ok((await Promise.all(requests)).every((result) => result.hasLiveData));
+  f.advance(29_999);
+  await f.getMenuData();
+  assert.equal(f.calls.salesReads, 1);
+  f.advance(1);
+  await f.getMenuData();
+  assert.equal(f.calls.salesReads, 2);
+});
+
+test("sales failures are retried and never replace live availability with stale menu data", async () => {
+  const options = { failSales: true };
+  const entries = [product("tea")];
+  const f = fixture([category("c", "Tea", entries)], [sales("tea", 1)], options);
+  assert.equal((await f.getMenuData()).hasLiveData, false);
+  options.failSales = false;
+  assert.equal((await f.getMenuData()).hasLiveData, true);
+  assert.equal(f.calls.salesReads, 2);
+  f.advance(30_000);
+  options.failSales = true;
+  assert.equal((await f.getMenuData()).hasLiveData, false);
+  options.failSales = false;
+  assert.equal((await f.getMenuData()).hasLiveData, true);
+  assert.equal(f.calls.salesReads, 4);
+  entries.length = 0;
+  assert.equal((await f.getMenuData()).hasLiveData, false);
+  assert.equal(f.calls.salesReads, 4);
 });
