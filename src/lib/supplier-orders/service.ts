@@ -31,6 +31,52 @@ const UTC_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
 });
 
+function emptySchedulerResult(enabled: boolean) {
+  return {
+    enabled,
+    runsCreated: 0,
+    invitations: 0,
+    reminders: 0,
+    finalized: { created: 0, skipped: 0, failed: 0 },
+    supplierMessages: { sent: 0, failed: 0 },
+  };
+}
+
+async function hasScheduledSupplierOrderWork(now: Date) {
+  // This is only a no-work fast path. Run-level checks may return false positives;
+  // every mutating stage still applies its schedule, status and claim predicates.
+  const rows = await prisma.$queryRaw<Array<{ hasWork: boolean }>>(Prisma.sql`
+    SELECT (
+      EXISTS (
+        SELECT 1
+        FROM "SupplierOrderSchedule" AS schedule
+        WHERE schedule."deletedAt" IS NULL
+          AND schedule."isActive" = TRUE
+          AND schedule."nextInviteAt" <= ${now}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "SupplierOrderRun" AS run
+        WHERE run."status" IN ('SCHEDULED', 'COLLECTING')
+          AND run."inviteAt" <= ${now}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "SupplierOrderRun" AS run
+        WHERE run."status" IN ('SCHEDULED', 'COLLECTING')
+          AND run."supplierSendAt" <= ${now}
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM "SupplierOrderRun" AS run
+        WHERE run."status" = 'FINALIZING'
+          AND run."purchaseOrderId" IS NOT NULL
+      )
+    ) AS "hasWork"
+  `);
+  return rows[0]?.hasWork ?? false;
+}
+
 function linkSecret() {
   const value = process.env.SUPPLIER_ORDER_LINK_SECRET?.trim();
   if (!value) throw new Error("SUPPLIER_ORDER_LINK_SECRET is not configured.");
@@ -563,15 +609,9 @@ async function sendFinalizedOrders(now: Date) {
 
 export async function processScheduledSupplierOrders(now = new Date()) {
   if (!isWhatsAppEnabled()) {
-    return {
-      enabled: false,
-      runsCreated: 0,
-      invitations: 0,
-      reminders: 0,
-      finalized: { created: 0, skipped: 0, failed: 0 },
-      supplierMessages: { sent: 0, failed: 0 },
-    };
+    return emptySchedulerResult(false);
   }
+  if (!(await hasScheduledSupplierOrderWork(now))) return emptySchedulerResult(true);
   const runsCreated = await createDueRuns(now);
   const employeeMessages = await sendDueEmployeeMessages(now);
   const finalized = await finalizeDueRuns(now);

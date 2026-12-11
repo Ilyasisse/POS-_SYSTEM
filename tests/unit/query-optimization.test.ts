@@ -326,6 +326,90 @@ test("enabled scheduler still acquires and releases the lease and skips overlapp
   assert.deepEqual(busy.events, ["acquire"]);
 });
 
+test("enabled scheduler uses one preflight read when no supplier work is due", async () => {
+  let reads = 0;
+  const neverScan = () => {
+    throw new Error("scheduler stage should not run without due work");
+  };
+  const prisma = {
+    $queryRaw: async () => {
+      reads += 1;
+      return [{ hasWork: false }];
+    },
+    supplierOrderSchedule: { findMany: neverScan },
+    supplierOrderRun: { findMany: neverScan },
+  };
+  const loaded = loadModule("src/lib/supplier-orders/service.ts", {
+    "node:crypto": { randomUUID: () => "id" },
+    "@prisma/client": {
+      Prisma: {
+        sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({
+          strings,
+          values,
+        }),
+        TransactionIsolationLevel: { Serializable: "Serializable" },
+      },
+    },
+    "@/lib/prisma": { prisma },
+    "@/lib/suppliers/purchase-orders": {},
+    "./pdf-access": {},
+    "./purchase-order-pdf": {},
+    "./purchase-order-pdf-snapshot": {},
+    "./scheduling": {},
+    "./whatsapp": { isWhatsAppEnabled: () => true },
+  });
+
+  const result = await (
+    loaded.processScheduledSupplierOrders as (now: Date) => Promise<{
+      enabled: boolean;
+      runsCreated: number;
+      supplierMessages: { sent: number };
+    }>
+  )(new Date("2026-12-11T09:00:00Z"));
+
+  assert.equal(reads, 1);
+  assert.equal(result.enabled, true);
+  assert.equal(result.runsCreated, 0);
+  assert.equal(result.supplierMessages.sent, 0);
+});
+
+test("cashier table snapshot partitions one matching active-table read", async () => {
+  let reads = 0;
+  const occupied = { id: "table-2", name: "B", orders: [{ id: "order" }] };
+  const available = { id: "table-1", name: "A", orders: [] };
+  const loaded = loadModule("src/lib/cashier/cashier-table-snapshot.ts", {
+    "@/lib/prisma": {
+      prisma: {
+        table: {
+          findMany: async (args: { where: unknown; include: { orders: { where: unknown } } }) => {
+            reads += 1;
+            assert.equal(JSON.stringify(args.where), JSON.stringify({ isActive: true }));
+            assert.equal(
+              JSON.stringify(args.include.orders.where),
+              JSON.stringify({ status: "OPEN", type: "DINE_IN" }),
+            );
+            return [available, occupied];
+          },
+        },
+      },
+    },
+  });
+
+  const result = await (
+    loaded.getCashierTableSnapshot as () => Promise<{
+      occupiedTables: Array<typeof occupied>;
+      availableTables: Array<{ id: string; name: string }>;
+    }>
+  )();
+
+  assert.equal(reads, 1);
+  assert.equal(JSON.stringify(result.occupiedTables), JSON.stringify([occupied]));
+  assert.equal(
+    JSON.stringify(result.availableTables),
+    JSON.stringify([{ id: "table-1", name: "A" }]),
+  );
+});
+
 test("gateway status reads only timestamps and preserves freshness and authorization", async () => {
   let role: string | undefined;
   let reads = 0;

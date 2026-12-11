@@ -6,7 +6,10 @@ import Dashboard from "@/components/admin/dashboard/Dashboard";
 import SupplierPaymentsDue from "@/components/admin/dashboard/SupplierPaymentsDue";
 
 import Status from "@/components/admin/dashboard/Status";
-import { summarizeSupplierBillsDue } from "@/lib/suppliers/supplier-bills";
+import {
+  getSupplierBillDueCutoffDate,
+  summarizeSupplierBillsDue,
+} from "@/lib/suppliers/supplier-bills";
 import { getReportingWeekRange, shiftRange } from "@/lib/reports/reporting-calendar";
 import {
   averageOrderValue as calculateAverageOrderValue,
@@ -22,6 +25,7 @@ const weekdayFormatter = new Intl.DateTimeFormat("en-US", {
 export default async function AdminPage() {
   const now = new Date();
   const { start: weekStart, end: weekEnd } = getReportingWeekRange(now);
+  const supplierBillDueCutoff = getSupplierBillDueCutoffDate(now);
 
   const [
     catalogCounts,
@@ -99,6 +103,7 @@ export default async function AdminPage() {
     prisma.supplierBill.findMany({
       where: {
         status: { in: ["UNPAID", "PARTIAL"] },
+        dueDate: { lte: supplierBillDueCutoff },
       },
       select: {
         id: true,

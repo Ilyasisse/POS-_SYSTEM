@@ -88,3 +88,38 @@ test("due summary counts only due installments, not the full invoice", () => {
   assert.equal(summary.totalRemaining, 30);
   assert.equal(summary.billCount, 1);
 });
+
+test("due summary keeps future installments out after an earlier installment makes the bill eligible", () => {
+  const summary = summarizeSupplierBillsDue(
+    [
+      {
+        id: "bill-1",
+        supplierId: "supplier-1",
+        supplierName: "Fresh Beans",
+        dueDate: date("2026-07-28"),
+        totalAmount: 60,
+        paidAmount: 10,
+        status: "PARTIAL",
+        installments: [
+          {
+            dueDate: date("2026-07-28"),
+            amount: 30,
+            paidAmount: 10,
+            status: "PARTIAL",
+          },
+          {
+            dueDate: date("2026-08-09"),
+            amount: 30,
+            paidAmount: 0,
+            status: "UNPAID",
+          },
+        ],
+      },
+    ],
+    new Date("2026-07-27T12:00:00.000Z"),
+  );
+
+  assert.equal(summary.totalRemaining, 20);
+  assert.equal(summary.dueTomorrowRemaining, 20);
+  assert.equal(summary.billCount, 1);
+});
