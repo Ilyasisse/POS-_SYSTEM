@@ -59,7 +59,7 @@ function filterSnapshotsByUndoId(
 }
 
 function revalidateCashierViews() {
-  revalidatePath("/cashier");
+  revalidatePath("/cashiers");
   revalidatePath("/manager");
   revalidatePath("/manager/waiter-orders");
 }

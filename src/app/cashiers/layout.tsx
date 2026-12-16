@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import StaffShell from "@/components/staff/layout/StaffShell";
@@ -22,6 +23,13 @@ export default async function CashierLayout({ children }: CashierLayoutProps) {
       workspaceLabel="Cashier"
       workspaceDescription="Checkout and table payments"
     >
+      <nav
+        aria-label="Cashier versions"
+        className="bg-card flex flex-wrap gap-4 border-b px-4 py-3 text-sm font-semibold"
+      >
+        <Link href="/cashiers/v1">Cashier V1</Link>
+        <Link href="/cashiers">Cashier V2 · Tables</Link>
+      </nav>
       {children}
     </StaffShell>
   );

@@ -23,7 +23,9 @@
     "waiter-balances:shift-date": "tsx scripts/shift-waiter-settlements.ts",
     "test:suppliers": "tsx --test tests/unit/suppliers.test.ts",
     "test:supplier-ordering": "tsx --test tests/unit/supplier-order-scheduling.test.ts",
-    "test:profiles": "node --test tests/integration/staff-customer-migration.test.mjs && node --import tsx --test tests/unit/profile-resolution.test.ts tests/unit/permissions.test.ts"
+    "test:profiles": "node --test tests/integration/staff-customer-migration.test.mjs && node --import tsx --test tests/unit/profile-resolution.test.ts tests/unit/permissions.test.ts",
+    "test:cashier-v1:postgres": "node --conditions=react-server --import tsx --test tests/integration/cashier-v1-postgres.test.ts",
+    "test:cashier-v1:browser": "playwright test --config=playwright.cashier-v1.config.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -49,6 +51,7 @@
     "react-dom": "19.2.3",
     "recharts": "^3.8.1",
     "resend": "^6.12.3",
+    "server-only": "^0.0.1",
     "shadcn": "^4.12.0",
     "tailwind-merge": "^3.6.0",
     "tailwindcss": "^4.2.1",
@@ -58,6 +61,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.15",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^20",
     "@types/pdfkit": "^0.17.6",
     "@types/react": "^19",

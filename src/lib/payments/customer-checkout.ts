@@ -6,10 +6,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createKitchenTicketState } from "@/lib/kitchen/kitchen-tickets";
-import {
-  deductProductInventoryForSale,
-  sendInventoryAlerts,
-} from "@/lib/inventory/inventory";
+import { deductProductInventoryForSale, sendInventoryAlerts } from "@/lib/inventory/inventory";
 import {
   chooseUniqueCustomerCheckout,
   customerPaymentNameMatches,
@@ -156,9 +153,7 @@ export async function finalizeCustomerCheckout(checkoutId: string) {
         });
         const modifiers = lines.flatMap((line, index) =>
           line.modifiers
-            .filter(
-              (modifier) => !modifier.optionId.startsWith("placeholder__"),
-            )
+            .filter((modifier) => !modifier.optionId.startsWith("placeholder__"))
             .map((modifier) => ({
               orderItemId: ticketLines[index].id,
               modifierId: modifier.optionId,
@@ -167,8 +162,7 @@ export async function finalizeCustomerCheckout(checkoutId: string) {
               price: decimal(modifier.price),
             })),
         );
-        if (modifiers.length)
-          await tx.orderItemModifier.createMany({ data: modifiers });
+        if (modifiers.length) await tx.orderItemModifier.createMany({ data: modifiers });
         await tx.payment.create({
           data: {
             orderId: order.id,
@@ -231,9 +225,7 @@ export async function finalizeCustomerCheckout(checkoutId: string) {
                 order_id: result.order.id,
                 order_type: result.order.type,
                 total: Number(checkout.amount),
-                item_count: Array.isArray(checkout.snapshot)
-                  ? checkout.snapshot.length
-                  : 0,
+                item_count: Array.isArray(checkout.snapshot) ? checkout.snapshot.length : 0,
               },
             });
             await posthog.flush();
@@ -245,11 +237,7 @@ export async function finalizeCustomerCheckout(checkoutId: string) {
     }
     return result?.order ?? null;
   } catch (error) {
-    console.error(
-      "Paid customer checkout requires staff help:",
-      checkoutId,
-      error,
-    );
+    console.error("Paid customer checkout requires staff help:", checkoutId, error);
     await prisma.customerCheckout.updateMany({
       where: {
         id: checkoutId,
@@ -279,15 +267,14 @@ export async function assignCustomerCheckoutReceipt(input: {
         tx.mobileMoneyReceipt.findUnique({ where: { id: input.receiptId } }),
         tx.customerCheckout.findUnique({ where: { id: checkoutId } }),
       ]);
-      if (!receipt || !checkout)
-        throw new Error("Receipt or checkout not found.");
-      if (!claimable.includes(checkout.status))
-        throw new Error("Checkout is already settled.");
+      if (!receipt || !checkout) throw new Error("Receipt or checkout not found.");
+      if (!claimable.includes(checkout.status)) throw new Error("Checkout is already settled.");
       if (
         receipt.status !== MobileMoneyReceiptStatus.AVAILABLE ||
         receipt.direction !== "INCOMING" ||
         receipt.method !== "GOLIS" ||
         receipt.assignedPaymentRequestId ||
+        receipt.assignedOrderId ||
         !receipt.transactionAt ||
         !receipt.amount ||
         !receipt.providerReference
@@ -296,10 +283,7 @@ export async function assignCustomerCheckoutReceipt(input: {
       if (cents(receipt.amount) !== cents(checkout.amount)) {
         throw new Error("Receipt amount does not match the checkout.");
       }
-      if (
-        receipt.transactionAt.getTime() <
-        checkout.createdAt.getTime() - 1000
-      ) {
+      if (receipt.transactionAt.getTime() < checkout.createdAt.getTime() - 1000) {
         throw new Error("Receipt predates the checkout.");
       }
       {
@@ -328,9 +312,7 @@ export async function assignCustomerCheckoutReceipt(input: {
         );
         if (
           match !== checkout.id &&
-          (!input.staff ||
-            !input.allowExceptions ||
-            (input.reviewReason?.trim().length ?? 0) < 5)
+          (!input.staff || !input.allowExceptions || (input.reviewReason?.trim().length ?? 0) < 5)
         )
           throw new Error(
             "Name, phone, or payment window differs. An admin or manager must review it with a reason.",
@@ -351,8 +333,7 @@ export async function assignCustomerCheckoutReceipt(input: {
           assignedByName: input.staff?.fullName ?? null,
         },
       });
-      if (claimed.count !== 1)
-        throw new Error("Receipt was assigned elsewhere.");
+      if (claimed.count !== 1) throw new Error("Receipt was assigned elsewhere.");
       const updated = await tx.customerCheckout.updateMany({
         where: { id: checkout.id, status: { in: claimable }, receiptId: null },
         data: {
@@ -361,8 +342,7 @@ export async function assignCustomerCheckoutReceipt(input: {
           paidAt: receipt.transactionAt,
         },
       });
-      if (updated.count !== 1)
-        throw new Error("Checkout was settled elsewhere.");
+      if (updated.count !== 1) throw new Error("Checkout was settled elsewhere.");
       await tx.auditLog.create({
         data: {
           actorUserId: input.staff?.id ?? null,
@@ -400,8 +380,7 @@ async function queueCustomerPaymentReview(receipt: {
 }) {
   const phones = Array.isArray(receipt.counterpartyIdentifiers)
     ? receipt.counterpartyIdentifiers.flatMap((value) => {
-        const phone =
-          typeof value === "string" ? normalizeSomaliPhone(value) : null;
+        const phone = typeof value === "string" ? normalizeSomaliPhone(value) : null;
         return phone ? [phone] : [];
       })
     : [];
@@ -415,10 +394,7 @@ async function queueCustomerPaymentReview(receipt: {
         ],
       },
       receiptId: null,
-      OR: [
-        { payerPhone: { in: phones } },
-        ...(receipt.amount ? [{ amount: receipt.amount }] : []),
-      ],
+      OR: [{ payerPhone: { in: phones } }, ...(receipt.amount ? [{ amount: receipt.amount }] : [])],
     },
     select: { id: true, payerPhone: true, customerName: true },
     take: 100,
@@ -428,10 +404,7 @@ async function queueCustomerPaymentReview(receipt: {
     .filter(
       (candidate) =>
         phones.includes(candidate.payerPhone) ||
-        customerPaymentNameMatches(
-          candidate.customerName,
-          receipt.counterpartyLabel,
-        ),
+        customerPaymentNameMatches(candidate.customerName, receipt.counterpartyLabel),
     )
     .map((candidate) => candidate.id);
   if (!ids.length) return;
@@ -447,10 +420,7 @@ async function queueCustomerPaymentReview(receipt: {
   });
 }
 
-export async function autoMatchCustomerReceipt(
-  receiptId: string,
-  expectedCheckoutId?: string,
-) {
+export async function autoMatchCustomerReceipt(receiptId: string, expectedCheckoutId?: string) {
   const receipt = await prisma.mobileMoneyReceipt.findUnique({
     where: { id: receiptId },
   });

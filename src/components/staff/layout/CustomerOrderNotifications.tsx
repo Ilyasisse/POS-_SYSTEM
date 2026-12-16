@@ -90,7 +90,7 @@ export default function CustomerOrderNotifications({
           {item.newValue.destination}.{" "}
           <Link
             prefetch={false}
-            href={waiter ? "/waiter" : "/cashier/customer-checkouts"}
+            href={waiter ? "/waiter" : "/cashiers/customer-checkouts"}
             className="underline"
           >
             View orders

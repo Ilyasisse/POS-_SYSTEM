@@ -17,7 +17,7 @@ export function getDefaultRouteForUser(user: AppUser) {
 
   if (user.role === "ADMIN") return "/admin";
   if (user.role === "MANAGER") return "/manager";
-  if (user.role === "CASHIER") return "/cashier";
+  if (user.role === "CASHIER") return "/cashiers/v1";
   if (user.role === "WAITER") return "/waiter";
   if (user.role === "CUSTOMER") return "/menu";
   if (user.role === "BARISTA" || user.station === "BARISTA") {

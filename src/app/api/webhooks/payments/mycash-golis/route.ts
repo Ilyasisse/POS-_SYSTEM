@@ -20,10 +20,7 @@ function toDecimal(value: number) {
 }
 
 function isPaymentReferenceDuplicateError(error: unknown) {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === "P2002"
-  );
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
 async function findTableCheckForWebhook(tableCheckId: string) {
@@ -95,7 +92,7 @@ function buildPaymentWebhookStore(): PaymentWebhookStore {
     async findOrder(event: MycashGolisWebhookEvent) {
       if (event.orderId) {
         const order = await prisma.order.findUnique({
-          where: { id: event.orderId },
+          where: { id: event.orderId, isCashierV1: false },
           select: {
             id: true,
             orderNumber: true,
@@ -122,7 +119,7 @@ function buildPaymentWebhookStore(): PaymentWebhookStore {
       }
 
       return prisma.order.findUnique({
-        where: { orderNumber: event.orderNumber ?? 0 },
+        where: { orderNumber: event.orderNumber ?? 0, isCashierV1: false },
         select: {
           id: true,
           orderNumber: true,
@@ -163,11 +160,7 @@ function buildPaymentWebhookStore(): PaymentWebhookStore {
             },
           });
 
-          await closeSettledTableChecks(
-            tx,
-            [input.order.tableCheckId],
-            input.paidAt,
-          );
+          await closeSettledTableChecks(tx, [input.order.tableCheckId], input.paidAt);
         },
         { timeout: 15000, maxWait: 5000 },
       );
@@ -222,9 +215,6 @@ export async function POST(request: Request) {
 
     console.error("MYCASH/GOLIS payment webhook error:", error);
 
-    return NextResponse.json(
-      { error: "Payment webhook failed." },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Payment webhook failed." }, { status: 500 });
   }
 }

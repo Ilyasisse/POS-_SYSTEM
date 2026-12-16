@@ -3,10 +3,7 @@ import { PaymentMethod, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createClient } from "@/lib/supabase/server";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
-import {
-  closeSettledTableChecks,
-  resolveTableCheckIdentity,
-} from "@/lib/cashier/table-checks";
+import { closeSettledTableChecks, resolveTableCheckIdentity } from "@/lib/cashier/table-checks";
 import { getPostHogClient } from "@/lib/posthog-server";
 
 type PayOrderBody = {
@@ -14,12 +11,7 @@ type PayOrderBody = {
   paymentMethod?: PaymentMethod | string;
 };
 
-const PAYMENT_METHODS = new Set<PaymentMethod>([
-  "MYCASH",
-  "GOLIS",
-  "Dahabshiil",
-  "OTHER",
-]);
+const PAYMENT_METHODS = new Set<PaymentMethod>(["MYCASH", "GOLIS", "Dahabshiil", "OTHER"]);
 
 function isPaymentMethod(value: string): value is PaymentMethod {
   return PAYMENT_METHODS.has(value as PaymentMethod);
@@ -51,10 +43,7 @@ export async function POST(request: Request) {
     });
 
     if (!currentUser || !currentUser.isActive) {
-      return NextResponse.json(
-        { error: "Staff account not found." },
-        { status: 403 },
-      );
+      return NextResponse.json({ error: "Staff account not found." }, { status: 403 });
     }
 
     if (!hasPermission(currentUser, PERMISSIONS.PAYMENT_TAKE)) {
@@ -66,17 +55,11 @@ export async function POST(request: Request) {
     const paymentMethod = String(body.paymentMethod ?? "").trim();
 
     if (!orderId) {
-      return NextResponse.json(
-        { error: "Order is required." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Order is required." }, { status: 400 });
     }
 
     if (!isPaymentMethod(paymentMethod)) {
-      return NextResponse.json(
-        { error: "Payment method is invalid." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Payment method is invalid." }, { status: 400 });
     }
 
     const order = await prisma.order.findUnique({
@@ -90,6 +73,7 @@ export async function POST(request: Request) {
         tableCheckRound: true,
         tableCheck: { select: { checkNumber: true } },
         status: true,
+        isCashierV1: true,
         total: true,
       },
     });
@@ -98,11 +82,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
     }
 
-    if (order.status !== "OPEN") {
+    if (order.isCashierV1) {
       return NextResponse.json(
-        { error: "Only open orders can be paid." },
-        { status: 400 },
+        { error: "V1 orders require an exact unassigned receipt match." },
+        { status: 409 },
       );
+    }
+    if (order.status !== "OPEN") {
+      return NextResponse.json({ error: "Only open orders can be paid." }, { status: 400 });
     }
 
     const closedAt = new Date();

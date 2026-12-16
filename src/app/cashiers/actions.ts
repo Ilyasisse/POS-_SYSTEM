@@ -24,8 +24,8 @@ function toDecimal(value: number) {
 }
 
 function refreshCashierTableViews() {
-  revalidatePath("/cashier");
-  revalidatePath("/cashier/order");
+  revalidatePath("/cashiers");
+  revalidatePath("/cashiers/order");
   revalidatePath("/manager");
   revalidatePath("/admin/reports");
 }
@@ -37,7 +37,7 @@ async function payOpenTableOrdersFromCashier(formData: FormData) {
   const paymentMethod = String(formData.get("paymentMethod") ?? "").trim();
 
   if (!tableId || !isPaymentMethod(paymentMethod)) {
-    redirect("/cashier?paymentStatus=invalid_payment");
+    redirect("/cashiers?paymentStatus=invalid_payment");
   }
 
   let paymentStatus = "payment_saved";
@@ -118,7 +118,7 @@ async function payOpenTableOrdersFromCashier(formData: FormData) {
     paymentStatus = "payment_failed";
   }
 
-  redirect(`/cashier?paymentStatus=${paymentStatus}`);
+  redirect(`/cashiers?paymentStatus=${paymentStatus}`);
 }
 
 export async function transferOpenTableServiceFromCashier(formData: FormData) {
@@ -135,5 +135,5 @@ export async function transferOpenTableServiceFromCashier(formData: FormData) {
     transferStatus = "table_move_failed";
   }
 
-  redirect(`/cashier?transferStatus=${transferStatus}`);
+  redirect(`/cashiers?transferStatus=${transferStatus}`);
 }

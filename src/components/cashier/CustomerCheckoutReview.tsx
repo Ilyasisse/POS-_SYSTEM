@@ -184,7 +184,7 @@ export default function CustomerCheckoutReview({
           </p>
         </div>
         <Button asChild variant="outline">
-          <Link prefetch={false} href={admin ? "/admin" : "/cashier"}>
+          <Link prefetch={false} href={admin ? "/admin" : "/cashiers"}>
             Back to workspace
           </Link>
         </Button>

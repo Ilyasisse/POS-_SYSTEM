@@ -8,15 +8,11 @@ import { closeSettledTableChecks } from "@/lib/cashier/table-checks";
 import { getPaymentReceiptBusinessDayRange } from "@/lib/cashier/cashier-business-day";
 import { prisma } from "@/lib/prisma";
 import { MACRODROID_GATEWAY_ID } from "@/lib/payments/macrodroid-auth";
-import {
-  fingerprintSms,
-  parseSahalMessage,
-} from "@/lib/payments/macrodroid-sahal";
+import { fingerprintSms, parseSahalMessage } from "@/lib/payments/macrodroid-sahal";
 
 const cents = (value: unknown) => Math.round(Number(value) * 100);
 const decimal = (value: number) => new Prisma.Decimal(value);
-const auditValue = (value: unknown) =>
-  JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+const auditValue = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 
 export async function recordMacrodroidHeartbeat(
   sender: string,
@@ -97,10 +93,7 @@ export async function ingestMobileMoneyReceipt(input: {
     });
     return { duplicate: false, receipt };
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const receipt = await prisma.mobileMoneyReceipt.findFirst({
         where: {
           OR: [
@@ -136,6 +129,7 @@ export async function listMobileMoneyReceipts(now: Date = new Date()) {
       ],
     },
     include: {
+      assignedOrder: { select: { id: true, orderNumber: true } },
       customerCheckout: {
         select: {
           id: true,
@@ -199,32 +193,21 @@ export async function assignMobileMoneyReceipt(input: {
         throw new Error("This payer row is no longer accepting payments.");
       }
       if (request.expiresAt < now) {
-        throw new Error(
-          "This payer row has expired. Start a new payment check.",
-        );
+        throw new Error("This payer row has expired. Start a new payment check.");
       }
       if (
         receipt.status !== MobileMoneyReceiptStatus.AVAILABLE ||
         receipt.direction !== MobileMoneyDirection.INCOMING ||
-        receipt.assignedPaymentRequestId
+        receipt.assignedPaymentRequestId ||
+        receipt.assignedOrderId
       ) {
-        throw new Error(
-          "This receipt has already been assigned or is not selectable.",
-        );
+        throw new Error("This receipt has already been assigned or is not selectable.");
       }
-      if (
-        !receipt.transactionAt ||
-        receipt.transactionAt < start ||
-        receipt.transactionAt >= end
-      ) {
-        throw new Error(
-          "Only receipts from the current payment business day are selectable.",
-        );
+      if (!receipt.transactionAt || receipt.transactionAt < start || receipt.transactionAt >= end) {
+        throw new Error("Only receipts from the current payment business day are selectable.");
       }
       if (receipt.method !== request.method || request.method !== "GOLIS") {
-        throw new Error(
-          "This receipt does not match the payer row payment method.",
-        );
+        throw new Error("This receipt does not match the payer row payment method.");
       }
       if (!receipt.amount || !receipt.providerReference) {
         throw new Error("This receipt is missing required payment details.");
@@ -234,10 +217,7 @@ export async function assignMobileMoneyReceipt(input: {
         (sum, payment) => sum + cents(payment.amountPaid),
         0,
       );
-      const requestRemainingCents = Math.max(
-        0,
-        cents(request.expectedAmount) - alreadyPaidCents,
-      );
+      const requestRemainingCents = Math.max(0, cents(request.expectedAmount) - alreadyPaidCents);
       const receiptCents = cents(receipt.amount);
       if (receiptCents <= 0 || receiptCents > requestRemainingCents) {
         throw new Error(
@@ -288,9 +268,7 @@ export async function assignMobileMoneyReceipt(input: {
             cashierName: request.cashierName,
             method: request.method,
             amountPaid: decimal(allocationCents / 100),
-            reference: [receipt.providerReference, order.id, receipt.id].join(
-              ":",
-            ),
+            reference: [receipt.providerReference, order.id, receipt.id].join(":"),
             payerName: request.payerName,
             payerPhone: request.payerPhone,
             paymentRequestId: request.id,
@@ -413,9 +391,7 @@ export async function reverseMobileMoneyReceipt(input: {
         }
       }
 
-      const orderIds = [
-        ...new Set(receipt.payments.map((payment) => payment.orderId)),
-      ];
+      const orderIds = [...new Set(receipt.payments.map((payment) => payment.orderId))];
       await tx.payment.deleteMany({
         where: { mobileMoneyReceiptId: receipt.id },
       });
@@ -532,20 +508,13 @@ export async function reviewMobileMoneyReceipt(input: {
   const providerReference = input.providerReference.trim();
   const counterpartyLabel = input.counterpartyLabel.trim();
   const identifiers = [
-    ...new Set(
-      input.counterpartyIdentifiers
-        .map((value) => value.trim())
-        .filter(Boolean),
-    ),
+    ...new Set(input.counterpartyIdentifiers.map((value) => value.trim()).filter(Boolean)),
   ];
-  if (reason.length < 5)
-    throw new Error("Enter a review reason of at least 5 characters.");
-  if (!/^\d+$/.test(providerReference))
-    throw new Error("Enter the numeric SAHAL Tix reference.");
+  if (reason.length < 5) throw new Error("Enter a review reason of at least 5 characters.");
+  if (!/^\d+$/.test(providerReference)) throw new Error("Enter the numeric SAHAL Tix reference.");
   if (!Number.isFinite(input.amount) || input.amount <= 0)
     throw new Error("Enter a valid positive amount.");
-  if (!counterpartyLabel)
-    throw new Error("Enter the complete counterparty label.");
+  if (!counterpartyLabel) throw new Error("Enter the complete counterparty label.");
   if (Number.isNaN(input.transactionAt.getTime()))
     throw new Error("Enter a valid Nairobi transaction date and time.");
   if (!Number.isFinite(input.providerBalance) || input.providerBalance < 0)
@@ -560,10 +529,7 @@ export async function reviewMobileMoneyReceipt(input: {
       const receipt = await tx.mobileMoneyReceipt.findUnique({
         where: { id: input.receiptId },
       });
-      if (
-        !receipt ||
-        receipt.status !== MobileMoneyReceiptStatus.NEEDS_REVIEW
-      ) {
+      if (!receipt || receipt.status !== MobileMoneyReceiptStatus.NEEDS_REVIEW) {
         throw new Error("This receipt is no longer waiting for review.");
       }
       const nextStatus =

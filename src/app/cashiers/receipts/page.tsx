@@ -57,7 +57,7 @@ export default async function CashierReceiptsPage({
             </p>
           </div>
           <Button asChild variant="outline">
-            <Link href="/cashier">Back to cashier</Link>
+            <Link href="/cashiers">Back to cashier</Link>
           </Button>
         </header>
 
