@@ -402,4 +402,171 @@ describe("Cashier V1 real PostgreSQL transactions", { skip: !connectionString },
     );
     assert.equal(await db.payment.count({ where: { mobileMoneyReceiptId: r.id } }), 1);
   });
+
+  describe("submission against cafeteria-owned tables", () => {
+    const cafeA = prefix + "-cafe-a";
+    const cafeB = prefix + "-cafe-b";
+    const ownerA = { ...a, id: prefix + "-tenant-a" };
+    const ownerB = { ...b, id: prefix + "-tenant-b" };
+    const unassigned = { ...a, id: prefix + "-unassigned" };
+    const inactive = { ...a, id: prefix + "-inactive" };
+    const tables = [
+      "Order",
+      "OrderItem",
+      "OrderItemModifier",
+      "KitchenTicketState",
+      "KitchenTicketStationState",
+      "KitchenTransitionEvent",
+      "StockEvent",
+      "AuditLog",
+    ];
+    let tenantProductId: string;
+    let modifierId: string;
+    const single = new PrismaClient({ adapter: new PrismaPg({ connectionString, max: 1 }) });
+    const payload = () => ({
+      submissionKey: randomUUID(),
+      notes: "cafeteria regression",
+      items: [{ productId: tenantProductId, qty: 1, modifiers: [{ modifierId, qty: 1 }] }],
+    });
+    const counts = () =>
+      Promise.all(
+        tables.map((table) => db.$queryRawUnsafe(`SELECT count(*)::int AS count FROM "${table}"`)),
+      );
+
+    before(async () => {
+      for (const actor of [ownerA, ownerB, unassigned, inactive])
+        await db.staff.create({
+          data: { ...actor, email: actor.id + "@example.test", isActive: actor !== inactive },
+        });
+      const category = await db.category.create({ data: { name: cafeA, station: "FAST_FOOD" } });
+      const group = await db.modifierGroup.create({ data: { name: cafeA } });
+      const modifier = await db.modifier.create({
+        data: { name: "Extra", price: "0.50", modifierGroupId: group.id },
+      });
+      modifierId = modifier.id;
+      const product = await db.product.create({
+        data: {
+          name: cafeA,
+          categoryId: category.id,
+          price: "5.20",
+          trackStock: true,
+          stockQty: 100,
+          lowStockThreshold: 0,
+          modifiers: { connect: { id: modifierId } },
+        },
+      });
+      tenantProductId = product.id;
+      // Match the hosted defaults that Prisma's schema-only fixtures do not include.
+      await db.$executeRawUnsafe('ALTER TABLE "Staff" ADD COLUMN "cafeteriaId" text');
+      await db.$executeRaw`UPDATE "Staff" SET "cafeteriaId" = ${cafeA} WHERE id IN (${ownerA.id}, ${inactive.id})`;
+      await db.$executeRaw`UPDATE "Staff" SET "cafeteriaId" = ${cafeB} WHERE id = ${ownerB.id}`;
+      for (const table of tables) {
+        await db.$executeRawUnsafe(
+          `ALTER TABLE "${table}" ADD COLUMN "cafeteriaId" text NOT NULL DEFAULT 'legacy-fixture'`,
+        );
+        await db.$executeRawUnsafe(
+          `ALTER TABLE "${table}" ALTER COLUMN "cafeteriaId" SET DEFAULT nullif(current_setting('app.cafeteria_id', true), '')`,
+        );
+      }
+    });
+    after(async () => {
+      await db.$executeRawUnsafe('DROP TRIGGER IF EXISTS v1_test_fail_audit ON "AuditLog"');
+      await db.$executeRawUnsafe("DROP FUNCTION IF EXISTS v1_test_fail_audit()");
+      for (const table of [...tables, "Staff"])
+        await db.$executeRawUnsafe(`ALTER TABLE "${table}" DROP COLUMN IF EXISTS "cafeteriaId"`);
+      await single.$disconnect();
+    });
+
+    test("required cafeteria defaults reject an order without transaction context", async () => {
+      await assert.rejects(
+        single.order.create({ data: { total: "5.20", cashierId: ownerA.id } }),
+        (error: unknown) => (error as { code?: string }).code === "P2011",
+      );
+    });
+
+    test("concurrent submissions stamp every record and deduct stock exactly once", async () => {
+      const input = payload();
+      const [first, second] = await Promise.all([
+        submit.submitCashierV1Order(input, ownerA, db),
+        submit.submitCashierV1Order(input, ownerA, db2),
+      ]);
+      assert.equal(first.id, second.id);
+      assert.equal((await submit.submitCashierV1Order(input, ownerA, db)).id, first.id);
+      for (const table of tables) {
+        const rows = await db.$queryRawUnsafe<{ count: number }[]>(
+          `SELECT count(*)::int AS count FROM "${table}" WHERE "cafeteriaId" = $1`,
+          cafeA,
+        );
+        assert.equal(rows[0].count, 1, table);
+      }
+      assert.equal(
+        (
+          await db.product.findUniqueOrThrow({ where: { id: tenantProductId } })
+        ).stockQty.toNumber(),
+        99,
+      );
+    });
+
+    test("another cashier uses their own cafeteria and pooled context resets after commit", async () => {
+      const created = await submit.submitCashierV1Order(payload(), ownerB, single);
+      const [row] = await single.$queryRaw<{ cafeteriaId: string }[]>`
+        SELECT "cafeteriaId" FROM "Order" WHERE id = ${created.id}
+      `;
+      assert.equal(row.cafeteriaId, cafeB);
+      const [context] = await single.$queryRaw<{ cafeteriaId: string | null }[]>`
+        SELECT nullif(current_setting('app.cafeteria_id', true), '') AS "cafeteriaId"
+      `;
+      assert.equal(context.cafeteriaId, null);
+    });
+
+    test("missing, inactive, and unassigned staff get actionable errors without writes", async () => {
+      const beforeCounts = await counts();
+      for (const [actor, message] of [
+        [{ ...ownerA, id: prefix + "-missing" }, /Sign in again/],
+        [inactive, /Sign in again/],
+        [unassigned, /no cafeteria assigned/],
+      ] as const) {
+        await assert.rejects(
+          submit.submitCashierV1Order(payload(), actor, single),
+          (error: unknown) => {
+            const failure = error as { status: number; message: string };
+            assert.equal(failure.status, 403);
+            assert.match(failure.message, message);
+            return true;
+          },
+        );
+      }
+      assert.deepEqual(await counts(), beforeCounts);
+    });
+
+    test("a late failure rolls back order, kitchen, stock, audit, and cafeteria context", async () => {
+      const beforeCounts = await counts();
+      const beforeStock = (await db.product.findUniqueOrThrow({ where: { id: tenantProductId } }))
+        .stockQty;
+      await db.$executeRawUnsafe(`CREATE FUNCTION v1_test_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'forced V1 audit failure'; END $$`);
+      await db.$executeRawUnsafe(`CREATE TRIGGER v1_test_fail_audit BEFORE INSERT ON "AuditLog"
+        FOR EACH ROW EXECUTE FUNCTION v1_test_fail_audit()`);
+      try {
+        await assert.rejects(
+          submit.submitCashierV1Order(payload(), ownerA, single),
+          /forced V1 audit failure/,
+        );
+        assert.deepEqual(await counts(), beforeCounts);
+        assert.equal(
+          (
+            await db.product.findUniqueOrThrow({ where: { id: tenantProductId } })
+          ).stockQty.toString(),
+          beforeStock.toString(),
+        );
+        const [context] = await single.$queryRaw<{ cafeteriaId: string | null }[]>`
+          SELECT nullif(current_setting('app.cafeteria_id', true), '') AS "cafeteriaId"
+        `;
+        assert.equal(context.cafeteriaId, null);
+      } finally {
+        await db.$executeRawUnsafe('DROP TRIGGER v1_test_fail_audit ON "AuditLog"');
+        await db.$executeRawUnsafe("DROP FUNCTION v1_test_fail_audit()");
+      }
+    });
+  });
 });

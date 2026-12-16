@@ -4,6 +4,7 @@ import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { prepareCashierOrder } from "@/lib/orders/prepare-cashier-order";
 import { createKitchenTicketState } from "@/lib/kitchen/kitchen-tickets";
 import { deductProductInventoryForSale, sendInventoryAlerts } from "@/lib/inventory/inventory";
+import { configureV1OrderCafeteria } from "./cafeteria-context";
 import {
   amountCents,
   CashierV1Error,
@@ -52,6 +53,7 @@ export async function submitCashierV1Order(
 
   const result = await db.$transaction(
     async (tx) => {
+      await configureV1OrderCafeteria(tx, actor.id);
       // Serialize retries before any stock movement or kitchen state is created.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"cashier-v1:" + input.submissionKey}, 0))::text`;
       const retry = await tx.order.findUnique({ where: { v1SubmissionKey: input.submissionKey } });

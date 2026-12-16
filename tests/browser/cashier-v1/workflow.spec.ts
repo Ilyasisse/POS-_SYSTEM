@@ -253,3 +253,44 @@ test("mobile cashier can send an order without a table picker", async ({ page, c
   await sendOrder(page, tea);
   expect(await db.order.count({ where: { cashierId: a, isCashierV1: true } })).toBe(before + 1);
 });
+
+test("send to kitchen succeeds with required hosted cafeteria defaults", async ({
+  page,
+  context,
+}) => {
+  const cafeteriaId = "browser-cafeteria-" + run;
+  const tables = [
+    "Order",
+    "OrderItem",
+    "OrderItemModifier",
+    "KitchenTicketState",
+    "KitchenTicketStationState",
+    "KitchenTransitionEvent",
+    "StockEvent",
+    "AuditLog",
+  ];
+  try {
+    await db.$executeRawUnsafe('ALTER TABLE "Staff" ADD COLUMN "cafeteriaId" text');
+    await db.$executeRaw`UPDATE "Staff" SET "cafeteriaId" = ${cafeteriaId} WHERE id = ${a}`;
+    for (const table of tables) {
+      await db.$executeRawUnsafe(
+        `ALTER TABLE "${table}" ADD COLUMN "cafeteriaId" text NOT NULL DEFAULT 'legacy-browser-fixture'`,
+      );
+      await db.$executeRawUnsafe(
+        `ALTER TABLE "${table}" ALTER COLUMN "cafeteriaId" SET DEFAULT nullif(current_setting('app.cafeteria_id', true), '')`,
+      );
+    }
+    await login(context, a);
+    await sendOrder(page, tea);
+    for (const table of ["Order", "OrderItem", "KitchenTicketState", "StockEvent", "AuditLog"]) {
+      const [row] = await db.$queryRawUnsafe<{ count: number }[]>(
+        `SELECT count(*)::int AS count FROM "${table}" WHERE "cafeteriaId" = $1`,
+        cafeteriaId,
+      );
+      expect(row.count, table).toBe(1);
+    }
+  } finally {
+    for (const table of [...tables, "Staff"])
+      await db.$executeRawUnsafe(`ALTER TABLE "${table}" DROP COLUMN IF EXISTS "cafeteriaId"`);
+  }
+});
