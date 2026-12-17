@@ -1,5 +1,6 @@
 ﻿import AutoSubmitSelect from "@/components/AutoSubmitSelect";
 import {
+  TableColumnsHeader,
   PaginationBar,
   AdminPage,
   PrimaryLink,
@@ -8,7 +9,6 @@ import {
   Table,
   DataTableCard,
   TableCell,
-  TableHead,
   StatusBadge,
 } from "@/components/admin/shared";
 import { queryStringWithoutPage } from "@/components/admin/shared/ui/queryStringWithoutPage";
@@ -23,9 +23,7 @@ type AdminCategoriesPageProps = {
   }>;
 };
 
-export default async function AdminCategoriesPage({
-  searchParams,
-}: AdminCategoriesPageProps) {
+export default async function AdminCategoriesPage({ searchParams }: AdminCategoriesPageProps) {
   const params = await searchParams;
   const currentPage = Math.max(Number(params.page) || 1, 1);
   const pageSize = 10;
@@ -69,9 +67,7 @@ export default async function AdminCategoriesPage({
     <AdminPage
       title="Categories"
       description="Manage your menu categories"
-      action={
-        <PrimaryLink href="/admin/categories/new">Add Category</PrimaryLink>
-      }
+      action={<PrimaryLink href="/admin/categories/new">Add Category</PrimaryLink>}
     >
       <DataTableCard
         footer={
@@ -96,16 +92,7 @@ export default async function AdminCategoriesPage({
           </AutoSubmitSelect>
         </SearchToolbar>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>#</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Items</TableHead>
-              <TableHead>Action</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader columns={["#", "Name", "Description", "Status", "Items", "Action"]} />
           <tbody>
             {categoriesList.length === 0 ? (
               <tr>
@@ -115,17 +102,13 @@ export default async function AdminCategoriesPage({
               </tr>
             ) : (
               categoriesList.map((category, index) => (
-                <tr key={category.id} className="border-b border-border">
-                  <TableCell className="font-bold text-muted-foreground">
+                <tr key={category.id} className="border-border border-b">
+                  <TableCell className="text-muted-foreground font-bold">
                     {(currentPage - 1) * pageSize + index + 1}
                   </TableCell>
-                  <TableCell className="font-black text-foreground">
-                    {category.name}
-                  </TableCell>
+                  <TableCell className="text-foreground font-black">{category.name}</TableCell>
                   <TableCell>
-                    {category.station
-                      ? `${category.station} station category`
-                      : "Menu category"}
+                    {category.station ? `${category.station} station category` : "Menu category"}
                   </TableCell>
                   <TableCell>
                     <StatusBadge active={category.isActive} />

@@ -15,7 +15,6 @@ import {
 import type { SelectedModifierLine } from "@/lib/types";
 import { dispatchCustomerOrder } from "@/lib/staff/customer-order-dispatch";
 import { getPostHogClient } from "@/lib/posthog-server";
-
 type CheckoutLine = {
   productId: string;
   productName: string;
@@ -32,7 +31,6 @@ type CheckoutLine = {
   };
   modifiers: SelectedModifierLine[];
 };
-
 const cents = (value: unknown) => Math.round(Number(value) * 100);
 const decimal = (value: number) => new Prisma.Decimal(value);
 const claimable: CustomerCheckoutStatus[] = [
@@ -40,14 +38,12 @@ const claimable: CustomerCheckoutStatus[] = [
   CustomerCheckoutStatus.REVIEW,
   CustomerCheckoutStatus.EXPIRED,
 ];
-
 function snapshotLines(snapshot: Prisma.JsonValue): CheckoutLine[] {
   if (!Array.isArray(snapshot) || snapshot.length === 0) {
     throw new Error("Checkout lines are missing.");
   }
   return snapshot as unknown as CheckoutLine[];
 }
-
 export async function expireCustomerCheckout(checkoutId: string) {
   await prisma.customerCheckout.updateMany({
     where: {
@@ -61,7 +57,6 @@ export async function expireCustomerCheckout(checkoutId: string) {
     data: { status: CustomerCheckoutStatus.EXPIRED },
   });
 }
-
 export async function finalizeCustomerCheckout(checkoutId: string) {
   try {
     const result = await prisma.$transaction(
@@ -92,7 +87,6 @@ export async function finalizeCustomerCheckout(checkoutId: string) {
         if (cents(receipt.amount) !== cents(checkout.amount)) {
           throw new Error("Payment amount differs from checkout amount.");
         }
-
         const lines = snapshotLines(checkout.snapshot);
         const note = [
           `Customer: ${checkout.customerName}`,
@@ -249,11 +243,13 @@ export async function finalizeCustomerCheckout(checkoutId: string) {
     return null;
   }
 }
-
 export async function assignCustomerCheckoutReceipt(input: {
   checkoutId: string;
   receiptId: string;
-  staff?: { id: string; fullName: string };
+  staff?: {
+    id: string;
+    fullName: string;
+  };
   reviewReason?: string;
   allowExceptions?: boolean;
 }) {
@@ -370,7 +366,6 @@ export async function assignCustomerCheckoutReceipt(input: {
   );
   await finalizeCustomerCheckout(checkoutId);
 }
-
 // Keep the receipt unassigned for staff. Correlation only routes a checkout to
 // review; it never relaxes any of the automatic approval rules.
 async function queueCustomerPaymentReview(receipt: {
@@ -400,10 +395,11 @@ async function queueCustomerPaymentReview(receipt: {
     take: 100,
     orderBy: { createdAt: "desc" },
   });
+  const phoneSet = new Set(phones);
   const ids = candidates
     .filter(
       (candidate) =>
-        phones.includes(candidate.payerPhone) ||
+        phoneSet.has(candidate.payerPhone) ||
         customerPaymentNameMatches(candidate.customerName, receipt.counterpartyLabel),
     )
     .map((candidate) => candidate.id);
@@ -419,7 +415,6 @@ async function queueCustomerPaymentReview(receipt: {
     data: { status: CustomerCheckoutStatus.REVIEW },
   });
 }
-
 export async function autoMatchCustomerReceipt(receiptId: string, expectedCheckoutId?: string) {
   const receipt = await prisma.mobileMoneyReceipt.findUnique({
     where: { id: receiptId },
@@ -490,7 +485,6 @@ export async function autoMatchCustomerReceipt(receiptId: string, expectedChecko
     await queueCustomerPaymentReview(receipt);
   }
 }
-
 // Reconcile receipts that arrived before the customer requested another check.
 // Reuse the global matcher: narrowing its candidates to this checkout would
 // incorrectly accept a receipt shared by two otherwise identical checkouts.
@@ -506,7 +500,6 @@ export async function retryCustomerCheckoutPayment(checkoutId: string) {
     checkout.expiresAt < new Date()
   )
     return;
-
   const receipts = await prisma.mobileMoneyReceipt.findMany({
     where: {
       status: MobileMoneyReceiptStatus.AVAILABLE,

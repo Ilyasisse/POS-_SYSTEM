@@ -1,24 +1,14 @@
 import { Prisma } from "@prisma/client";
 
 export type DecimalInput = Prisma.Decimal | string | number;
-const money = (value: DecimalInput = 0) =>
-  new Prisma.Decimal(value).toDecimalPlaces(2);
+const money = (value: DecimalInput = 0) => new Prisma.Decimal(value).toDecimalPlaces(2);
 export const sumMoney = (values: readonly DecimalInput[]) =>
-  values
-    .reduce<Prisma.Decimal>((total, value) => total.plus(value), money(0))
-    .toDecimalPlaces(2);
-const grossSales = (lines: readonly DecimalInput[]) => sumMoney(lines);
-export const netSales = (
-  gross: DecimalInput,
-  discounts: DecimalInput,
-  refunds: DecimalInput,
-) => money(gross).minus(discounts).minus(refunds).toDecimalPlaces(2);
+  values.reduce<Prisma.Decimal>((total, value) => total.plus(value), money(0)).toDecimalPlaces(2);
+export const netSales = (gross: DecimalInput, discounts: DecimalInput, refunds: DecimalInput) =>
+  money(gross).minus(discounts).minus(refunds).toDecimalPlaces(2);
 export const grossProfit = (net: DecimalInput, cogs: DecimalInput) =>
   money(net).minus(cogs).toDecimalPlaces(2);
-export function ratioPercent(
-  numerator: DecimalInput,
-  denominator: DecimalInput,
-) {
+export function ratioPercent(numerator: DecimalInput, denominator: DecimalInput) {
   const divisor = money(denominator);
   return divisor.isZero()
     ? null
@@ -29,10 +19,8 @@ export function averageOrderValue(net: DecimalInput, count: number) {
     ? money(net).dividedBy(count).toDecimalPlaces(2)
     : null;
 }
-export const settlementVariance = (
-  handedIn: DecimalInput,
-  expected: DecimalInput,
-) => money(handedIn).minus(expected).toDecimalPlaces(2);
+export const settlementVariance = (handedIn: DecimalInput, expected: DecimalInput) =>
+  money(handedIn).minus(expected).toDecimalPlaces(2);
 export function expectedStock(input: {
   opening: DecimalInput;
   received: DecimalInput;
@@ -46,8 +34,6 @@ export function expectedStock(input: {
     .minus(input.waste)
     .plus(input.adjustments);
 }
-const inventoryVariance = (physical: DecimalInput, expected: DecimalInput) =>
-  new Prisma.Decimal(physical).minus(expected);
 export function netProfit(input: {
   netSales: DecimalInput;
   cogs: DecimalInput;
@@ -60,12 +46,7 @@ export function netProfit(input: {
     .minus(input.operatingExpenses)
     .toDecimalPlaces(2);
 }
-export function breakEvenSales(
-  fixedCosts: DecimalInput,
-  contributionMarginRatio: DecimalInput,
-) {
+export function breakEvenSales(fixedCosts: DecimalInput, contributionMarginRatio: DecimalInput) {
   const ratio = new Prisma.Decimal(contributionMarginRatio);
-  return ratio.lte(0)
-    ? null
-    : money(fixedCosts).dividedBy(ratio).toDecimalPlaces(2);
+  return ratio.lte(0) ? null : money(fixedCosts).dividedBy(ratio).toDecimalPlaces(2);
 }

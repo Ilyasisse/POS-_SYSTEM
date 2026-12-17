@@ -6,10 +6,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 import AutoSubmitSelect from "@/components/AutoSubmitSelect";
 import { ToastOnMount } from "@/components/ui/toast";
-import {
-  buildWaiterShiftSummary,
-  getWaiterNextOpeningAmount,
-} from "@/lib/waiter/waiter-shifts";
+import { buildWaiterShiftSummary, getWaiterNextOpeningAmount } from "@/lib/waiter/waiter-shifts";
 import {
   formatCashierBusinessDayRange,
   getCashierBusinessDayRange,
@@ -180,18 +177,13 @@ type WaiterBalanceManagementProps = {
   selectedWaiterIsClosed: boolean;
 };
 
-function ManagerPageHeader({
-  fullName,
-  businessDayLabel,
-}: ManagerPageHeaderProps) {
+function ManagerPageHeader({ fullName, businessDayLabel }: ManagerPageHeaderProps) {
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 className="text-2xl font-bold">Manager balance dashboard</h1>
-        <p className="mt-2 text-lg text-foreground">Welcome {fullName}</p>
-        <p className="text-sm text-muted-foreground">
-          Business day: {businessDayLabel}
-        </p>
+        <p className="text-foreground mt-2 text-lg">Welcome {fullName}</p>
+        <p className="text-muted-foreground text-sm">Business day: {businessDayLabel}</p>
       </div>
     </div>
   );
@@ -205,25 +197,21 @@ function ManagerMetricCards({
 }: ManagerMetricCardsProps) {
   return (
     <div className="mb-6 grid gap-4 sm:grid-cols-4">
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <p className="text-sm text-muted-foreground">Waiters</p>
+      <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
+        <p className="text-muted-foreground text-sm">Waiters</p>
         <h2 className="mt-2 text-2xl font-bold">{waiterCount}</h2>
       </div>
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <p className="text-sm text-muted-foreground">Waiter orders</p>
+      <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
+        <p className="text-muted-foreground text-sm">Waiter orders</p>
         <h2 className="mt-2 text-2xl font-bold">{grandTotalOrders}</h2>
       </div>
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <p className="text-sm text-muted-foreground">Waiter sales</p>
-        <h2 className="mt-2 text-2xl font-bold">
-          {formatMoney(grandTotalSales)}
-        </h2>
+      <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
+        <p className="text-muted-foreground text-sm">Waiter sales</p>
+        <h2 className="mt-2 text-2xl font-bold">{formatMoney(grandTotalSales)}</h2>
       </div>
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <p className="text-sm text-muted-foreground">Open table total</p>
-        <h2 className="mt-2 text-2xl font-bold">
-          {formatMoney(openTableTotal)}
-        </h2>
+      <div className="border-border bg-card rounded-2xl border p-5 shadow-sm">
+        <p className="text-muted-foreground text-sm">Open table total</p>
+        <h2 className="mt-2 text-2xl font-bold">{formatMoney(openTableTotal)}</h2>
       </div>
     </div>
   );
@@ -231,17 +219,15 @@ function ManagerMetricCards({
 
 function OperationalAlertsPanel({ alerts }: { alerts: Alert[] }) {
   return (
-    <section className="mb-6 rounded-2xl border border-border bg-card p-4 shadow-sm">
+    <section className="border-border bg-card mb-6 rounded-2xl border p-4 shadow-sm">
       <div className="mb-3">
-        <h2 className="text-lg font-bold text-foreground">
-          Operational alerts
-        </h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="text-foreground text-lg font-bold">Operational alerts</h2>
+        <p className="text-muted-foreground text-sm">
           Display-only alerts for table flow and balance issues.
         </p>
       </div>
       {alerts.length === 0 ? (
-        <p className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 px-4 py-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+        <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
           No unusual activity detected.
         </p>
       ) : (
@@ -251,8 +237,8 @@ function OperationalAlertsPanel({ alerts }: { alerts: Alert[] }) {
               key={alert.id}
               className={`rounded-xl border px-4 py-3 ${
                 alert.tone === "danger"
-                  ? "border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-300"
-                  : "border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300"
+                  ? "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300"
+                  : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
               }`}
             >
               <p className="font-semibold">{alert.title}</p>
@@ -276,25 +262,21 @@ function WaiterBalanceManagement({
   selectedWaiterIsClosed,
 }: WaiterBalanceManagementProps) {
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+    <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
       <div className="mb-4">
-        <h2 className="text-lg font-bold text-foreground">
-          Waiter balance management
-        </h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="text-foreground text-lg font-bold">Waiter balance management</h2>
+        <p className="text-muted-foreground text-sm">
           Select a waiter, start the balance, then close or reopen it.
         </p>
       </div>
 
       <form className="grid gap-3 md:grid-cols-[1.2fr_0.8fr] md:items-end">
         <label className="block">
-          <span className="mb-1 block text-sm font-medium text-foreground">
-            Waiter
-          </span>
+          <span className="text-foreground mb-1 block text-sm font-medium">Waiter</span>
           <AutoSubmitSelect
             name="waiterId"
             defaultValue={selectedWaiterId}
-            className="w-full rounded-xl border border-border px-4 py-2 outline-none focus:border-blue-500 dark:focus:border-blue-800"
+            className="border-border w-full rounded-xl border px-4 py-2 outline-none focus:border-blue-500 dark:focus:border-blue-800"
           >
             {waiters.length === 0 ? (
               <option value="">No waiters found</option>
@@ -307,11 +289,11 @@ function WaiterBalanceManagement({
             )}
           </AutoSubmitSelect>
         </label>
-        <div className="text-sm text-muted-foreground md:pb-2">
+        <div className="text-muted-foreground text-sm md:pb-2">
           {selectedWaiterSummary ? (
             <p>
               Today&apos;s sales:{" "}
-              <span className="font-semibold text-foreground">
+              <span className="text-foreground font-semibold">
                 {formatMoney(selectedWaiterSummary.totalSales)}
               </span>
             </p>
@@ -322,24 +304,15 @@ function WaiterBalanceManagement({
       </form>
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <form
-          action={saveWaiterOpeningBalance}
-          className="rounded-xl border border-border p-4"
-        >
+        <form action={saveWaiterOpeningBalance} className="border-border rounded-xl border p-4">
           <Input type="hidden" name="waiterId" value={selectedWaiterId} />
-          <Input
-            type="hidden"
-            name="openingAmount"
-            value={openingAmountDefaultValue.toFixed(2)}
-          />
-          <span className="mb-1 block text-sm font-medium text-foreground">
-            Starting balance
-          </span>
-          <div className="rounded-xl border border-border bg-muted/50 px-4 py-3">
-            <p className="text-lg font-semibold text-foreground">
+          <Input type="hidden" name="openingAmount" value={openingAmountDefaultValue.toFixed(2)} />
+          <span className="text-foreground mb-1 block text-sm font-medium">Starting balance</span>
+          <div className="border-border bg-muted/50 rounded-xl border px-4 py-3">
+            <p className="text-foreground text-lg font-semibold">
               {formatMoney(openingAmountDefaultValue)}
             </p>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="text-muted-foreground mt-1 text-xs">
               Defaults to $0.00, or yesterday&apos;s negative carry-over.
             </p>
             {showNextShiftCarryOver ? (
@@ -355,7 +328,7 @@ function WaiterBalanceManagement({
               Boolean(selectedWaiterIsClosed) ||
               Boolean(selectedWaiterHasOpenShift)
             }
-            className="mt-4 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="bg-primary text-primary-foreground hover:bg-primary/90 mt-4 rounded-xl px-4 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           >
             Start shift
           </Button>
@@ -363,13 +336,11 @@ function WaiterBalanceManagement({
 
         <form
           action={closeWaiterBalanceFromManager}
-          className="rounded-xl border border-border p-4"
+          className="border-border rounded-xl border p-4"
         >
           <Input type="hidden" name="waiterId" value={selectedWaiterId} />
           <label htmlFor="manager-closing-balance" className="block">
-            <span className="mb-1 block text-sm font-medium text-foreground">
-              Closing balance
-            </span>
+            <span className="text-foreground mb-1 block text-sm font-medium">Closing balance</span>
             <Input
               id="manager-closing-balance"
               type="number"
@@ -377,19 +348,17 @@ function WaiterBalanceManagement({
               step="0.01"
               defaultValue={
                 selectedWaiterSummary?.shiftSummary.closingAmount?.toFixed(2) ??
-                selectedWaiterSummary?.shiftSummary.expectedClosingAmount?.toFixed(
-                  2,
-                ) ??
+                selectedWaiterSummary?.shiftSummary.expectedClosingAmount?.toFixed(2) ??
                 ""
               }
-              className="w-full rounded-xl border border-border px-4 py-2 outline-none focus:border-blue-500 dark:focus:border-blue-800"
+              className="border-border w-full rounded-xl border px-4 py-2 outline-none focus:border-blue-500 dark:focus:border-blue-800"
               placeholder="0.00"
             />
           </label>
           <Button
             type="submit"
             disabled={!selectedWaiterId || Boolean(selectedWaiterIsClosed)}
-            className="mt-4 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="bg-primary text-primary-foreground hover:bg-primary/90 mt-4 rounded-xl px-4 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-50"
           >
             Close balance
           </Button>
@@ -397,7 +366,7 @@ function WaiterBalanceManagement({
             <Button
               type="submit"
               formAction={reopenWaiterBalanceFromManager}
-              className="mt-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-2 font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/30"
+              className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/30"
             >
               Reopen balance
             </Button>
@@ -414,42 +383,30 @@ function SelectedWaiterSummaryCard({
   selectedWaiterSummary: WaiterSummary | null;
 }) {
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <h2 className="text-lg font-bold text-foreground">
-        Selected waiter summary
-      </h2>
+    <section className="border-border bg-card rounded-2xl border p-4 shadow-sm">
+      <h2 className="text-foreground text-lg font-bold">Selected waiter summary</h2>
       {selectedWaiterSummary ? (
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl bg-muted/50 p-3">
-            <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">
-              Waiter
-            </p>
-            <p className="mt-1 font-semibold text-foreground">
-              {selectedWaiterSummary.fullName}
-            </p>
+          <div className="bg-muted/50 rounded-xl p-3">
+            <p className="text-muted-foreground text-xs tracking-[0.15em] uppercase">Waiter</p>
+            <p className="text-foreground mt-1 font-semibold">{selectedWaiterSummary.fullName}</p>
           </div>
-          <div className="rounded-xl bg-muted/50 p-3">
-            <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">
-              Status
-            </p>
-            <p className="mt-1 font-semibold capitalize text-foreground">
+          <div className="bg-muted/50 rounded-xl p-3">
+            <p className="text-muted-foreground text-xs tracking-[0.15em] uppercase">Status</p>
+            <p className="text-foreground mt-1 font-semibold capitalize">
               {selectedWaiterSummary.shiftSummary.status}
             </p>
           </div>
-          <div className="rounded-xl bg-muted/50 p-3">
-            <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">
+          <div className="bg-muted/50 rounded-xl p-3">
+            <p className="text-muted-foreground text-xs tracking-[0.15em] uppercase">
               Expected close
             </p>
-            <p className="mt-1 font-semibold text-foreground">
-              {formatMoney(
-                selectedWaiterSummary.shiftSummary.expectedClosingAmount,
-              )}
+            <p className="text-foreground mt-1 font-semibold">
+              {formatMoney(selectedWaiterSummary.shiftSummary.expectedClosingAmount)}
             </p>
           </div>
-          <div className="rounded-xl bg-muted/50 p-3">
-            <p className="text-xs uppercase tracking-[0.15em] text-muted-foreground">
-              Difference
-            </p>
+          <div className="bg-muted/50 rounded-xl p-3">
+            <p className="text-muted-foreground text-xs tracking-[0.15em] uppercase">Difference</p>
             <p
               className={`mt-1 font-semibold ${
                 selectedWaiterSummary.shiftSummary.variance != null &&
@@ -463,72 +420,39 @@ function SelectedWaiterSummaryCard({
           </div>
         </div>
       ) : (
-        <p className="mt-4 text-sm text-muted-foreground">
-          No waiter selected.
-        </p>
+        <p className="text-muted-foreground mt-4 text-sm">No waiter selected.</p>
       )}
     </section>
   );
 }
 
-function OpenTableOrdersSection({
-  openTableOrders,
-}: {
-  openTableOrders: OpenTableOrderRow[];
-}) {
+function OpenTableOrdersSection({ openTableOrders }: { openTableOrders: OpenTableOrderRow[] }) {
   return (
-    <section className="mb-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-      <div className="border-b border-border px-4 py-3">
-        <h2 className="font-semibold text-foreground">Open table orders</h2>
+    <section className="border-border bg-card mb-6 overflow-hidden rounded-2xl border shadow-sm">
+      <div className="border-border border-b px-4 py-3">
+        <h2 className="text-foreground font-semibold">Open table orders</h2>
       </div>
       {openTableOrders.length === 0 ? (
-        <div className="p-6 text-sm text-muted-foreground">
-          No unpaid table orders.
-        </div>
+        <div className="text-muted-foreground p-6 text-sm">No unpaid table orders.</div>
       ) : (
         <div className="overflow-x-auto">
           <Table className="min-w-full text-left text-sm">
-            <thead className="bg-muted/50">
-              <tr>
-                <th className="px-4 py-3 font-semibold text-foreground">
-                  Order
-                </th>
-                <th className="px-4 py-3 font-semibold text-foreground">
-                  Table
-                </th>
-                <th className="px-4 py-3 font-semibold text-foreground">
-                  Cashier
-                </th>
-                <th className="px-4 py-3 font-semibold text-foreground">
-                  Items
-                </th>
-                <th className="px-4 py-3 font-semibold text-foreground">
-                  Total
-                </th>
-                <th className="px-4 py-3 font-semibold text-foreground">
-                  Created
-                </th>
-              </tr>
-            </thead>
+            <ManagerTableHeader
+              columns={["Order", "Table", "Cashier", "Items", "Total", "Created"]}
+            />
             <tbody>
               {openTableOrders.map((order) => (
-                <tr key={order.id} className="border-t border-border">
-                  <td className="px-4 py-3 font-semibold">
-                    #{order.orderNumber}
-                  </td>
+                <tr key={order.id} className="border-border border-t">
+                  <td className="px-4 py-3 font-semibold">#{order.orderNumber}</td>
                   <td className="px-4 py-3">{order.table?.name ?? "-"}</td>
-                  <td className="px-4 py-3 text-muted-foreground">
+                  <td className="text-muted-foreground px-4 py-3">
                     {order.cashier?.fullName ?? "-"}
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {order.orderItems
-                      .map((item) => `${item.qty}x ${item.productName}`)
-                      .join(", ")}
+                  <td className="text-muted-foreground px-4 py-3">
+                    {order.orderItems.map((item) => `${item.qty}x ${item.productName}`).join(", ")}
                   </td>
-                  <td className="px-4 py-3 font-semibold">
-                    {formatMoney(Number(order.total))}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
+                  <td className="px-4 py-3 font-semibold">{formatMoney(Number(order.total))}</td>
+                  <td className="text-muted-foreground px-4 py-3">
                     {formatDateTime(order.createdAt)}
                   </td>
                 </tr>
@@ -541,41 +465,20 @@ function OpenTableOrdersSection({
   );
 }
 
-function WaiterBalanceSummaryTable({
-  summaries,
-}: {
-  summaries: WaiterSummary[];
-}) {
+function WaiterBalanceSummaryTable({ summaries }: { summaries: WaiterSummary[] }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-      <div className="border-b border-border px-4 py-3">
-        <h2 className="font-semibold text-foreground">
-          Waiter balance summary
-        </h2>
+    <section className="border-border bg-card overflow-hidden rounded-2xl border shadow-sm">
+      <div className="border-border border-b px-4 py-3">
+        <h2 className="text-foreground font-semibold">Waiter balance summary</h2>
       </div>
       <div className="overflow-x-auto">
         <Table className="min-w-full text-left text-sm">
-          <thead className="bg-muted/50">
-            <tr>
-              <th className="px-4 py-3 font-semibold text-foreground">Name</th>
-              <th className="px-4 py-3 font-semibold text-foreground">
-                Orders
-              </th>
-              <th className="px-4 py-3 font-semibold text-foreground">Sales</th>
-              <th className="px-4 py-3 font-semibold text-foreground">
-                Opening
-              </th>
-              <th className="px-4 py-3 font-semibold text-foreground">
-                Status
-              </th>
-              <th className="px-4 py-3 font-semibold text-foreground">
-                Difference
-              </th>
-            </tr>
-          </thead>
+          <ManagerTableHeader
+            columns={["Name", "Orders", "Sales", "Opening", "Status", "Difference"]}
+          />
           <tbody>
             {summaries.map((staff) => (
-              <tr key={staff.id} className="border-t border-border">
+              <tr key={staff.id} className="border-border border-t">
                 <td className="px-4 py-3 font-medium">{staff.fullName}</td>
                 <td className="px-4 py-3">{staff.totalOrders}</td>
                 <td className="px-4 py-3">{formatMoney(staff.totalSales)}</td>
@@ -584,13 +487,10 @@ function WaiterBalanceSummaryTable({
                     ? "--"
                     : formatMoney(staff.shiftSummary.openingAmount)}
                 </td>
-                <td className="px-4 py-3 capitalize">
-                  {staff.shiftSummary.status}
-                </td>
+                <td className="px-4 py-3 capitalize">{staff.shiftSummary.status}</td>
                 <td
                   className={`px-4 py-3 ${
-                    staff.shiftSummary.variance != null &&
-                    staff.shiftSummary.variance < 0
+                    staff.shiftSummary.variance != null && staff.shiftSummary.variance < 0
                       ? "font-semibold text-red-600 dark:text-red-300"
                       : ""
                   }`}
@@ -607,89 +507,84 @@ function WaiterBalanceSummaryTable({
 }
 
 export default async function ManagerPage({ searchParams }: ManagerPageProps) {
-  const { start: businessDayStart, end: businessDayEnd } =
-    getCashierBusinessDayRange();
-  const businessDayLabel = formatCashierBusinessDayRange(
-    businessDayStart,
-    businessDayEnd,
-  );
+  const { start: businessDayStart, end: businessDayEnd } = getCashierBusinessDayRange();
+  const businessDayLabel = formatCashierBusinessDayRange(businessDayStart, businessDayEnd);
 
-  const [currentUser, params, [waiters, openTableOrders, paymentDeferrals]] =
-    await Promise.all([
-      requirePermission(PERMISSIONS.DASHBOARD_VIEW),
-      searchParams,
-      Promise.all([
-        prisma.staff.findMany({
-          where: { role: "WAITER", isActive: true },
-          select: {
-            id: true,
-            fullName: true,
-            email: true,
-            role: true,
-            waiterOrders: {
-              where: {
-                createdAt: {
-                  gte: businessDayStart,
-                  lt: businessDayEnd,
-                },
+  const [currentUser, params, [waiters, openTableOrders, paymentDeferrals]] = await Promise.all([
+    requirePermission(PERMISSIONS.DASHBOARD_VIEW),
+    searchParams,
+    Promise.all([
+      prisma.staff.findMany({
+        where: { role: "WAITER", isActive: true },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          role: true,
+          waiterOrders: {
+            where: {
+              createdAt: {
+                gte: businessDayStart,
+                lt: businessDayEnd,
               },
-              select: {
-                id: true,
-                total: true,
-                createdAt: true,
-                payments: { select: { id: true } },
-              },
-              orderBy: { createdAt: "desc" },
             },
-            shifts: {
-              where: {
-                openedAt: {
-                  gte: businessDayStart,
-                  lt: businessDayEnd,
-                },
-              },
-              select: {
-                id: true,
-                openingAmount: true,
-                closingAmount: true,
-                reportedSales: true,
-                businessDate: true,
-                openedAt: true,
-                closedAt: true,
-              },
-              orderBy: { openedAt: "desc" },
-              take: 1,
+            select: {
+              id: true,
+              total: true,
+              createdAt: true,
+              payments: { select: { id: true } },
             },
+            orderBy: { createdAt: "desc" },
           },
-          orderBy: { fullName: "asc" },
-        }),
-        prisma.order.findMany({
-          where: {
-            status: "OPEN",
-            type: "DINE_IN",
-            tableId: { not: null },
-            createdAt: {
-              gte: businessDayStart,
-              lt: businessDayEnd,
+          shifts: {
+            where: {
+              openedAt: {
+                gte: businessDayStart,
+                lt: businessDayEnd,
+              },
             },
-          },
-          orderBy: { createdAt: "desc" },
-          include: {
-            table: { select: { id: true, name: true } },
-            cashier: { select: { fullName: true } },
-            orderItems: {
-              select: { id: true, productName: true, qty: true },
-              orderBy: { createdAt: "asc" },
+            select: {
+              id: true,
+              openingAmount: true,
+              closingAmount: true,
+              reportedSales: true,
+              businessDate: true,
+              openedAt: true,
+              closedAt: true,
             },
+            orderBy: { openedAt: "desc" },
+            take: 1,
           },
-        }),
-        prisma.paymentDeferral.findMany({
-          where: { resolvedAt: null },
-          orderBy: { createdAt: "desc" },
-          include: { table: { select: { name: true } } },
-        }),
-      ]),
-    ]);
+        },
+        orderBy: { fullName: "asc" },
+      }),
+      prisma.order.findMany({
+        where: {
+          status: "OPEN",
+          type: "DINE_IN",
+          tableId: { not: null },
+          createdAt: {
+            gte: businessDayStart,
+            lt: businessDayEnd,
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        include: {
+          table: { select: { id: true, name: true } },
+          cashier: { select: { fullName: true } },
+          orderItems: {
+            select: { id: true, productName: true, qty: true },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      }),
+      prisma.paymentDeferral.findMany({
+        where: { resolvedAt: null },
+        orderBy: { createdAt: "desc" },
+        include: { table: { select: { name: true } } },
+      }),
+    ]),
+  ]);
   const balanceNotice = getBalanceStatusMessage(params?.balanceStatus);
 
   const summaries = waiters.map((waiter) => {
@@ -698,10 +593,7 @@ export default async function ManagerPage({ searchParams }: ManagerPageProps) {
       (sum, order) => sum + Number(order.total || 0),
       0,
     );
-    const shiftSummary = buildWaiterShiftSummary(
-      waiter.shifts[0] ?? null,
-      totalSales,
-    );
+    const shiftSummary = buildWaiterShiftSummary(waiter.shifts[0] ?? null, totalSales);
 
     return {
       id: waiter.id,
@@ -712,15 +604,11 @@ export default async function ManagerPage({ searchParams }: ManagerPageProps) {
       totalSales,
       shiftSummary,
       hasClosedShift: Boolean(waiter.shifts[0]?.closedAt),
-      hasOrdersWithoutPayments: waiter.waiterOrders.some(
-        (order) => order.payments.length === 0,
-      ),
+      hasOrdersWithoutPayments: waiter.waiterOrders.some((order) => order.payments.length === 0),
     };
   });
 
-  const selectedWaiterId = waiters.some(
-    (waiter) => waiter.id === params?.waiterId,
-  )
+  const selectedWaiterId = waiters.some((waiter) => waiter.id === params?.waiterId)
     ? (params?.waiterId ?? "")
     : (waiters[0]?.id ?? "");
   const selectedWaiterSummary =
@@ -732,33 +620,18 @@ export default async function ManagerPage({ searchParams }: ManagerPageProps) {
     selectedWaiterSummary?.shiftSummary.status === "open"
       ? selectedWaiterSummary.shiftSummary.openingAmount
       : recommendedOpeningAmount;
-  const selectedWaiterHasOpenShift =
-    selectedWaiterSummary?.shiftSummary.status === "open";
-  const selectedWaiterIsClosed =
-    selectedWaiterSummary?.shiftSummary.status === "closed";
-  const showNextShiftCarryOver =
-    Boolean(selectedWaiterIsClosed) && recommendedOpeningAmount < 0;
+  const selectedWaiterHasOpenShift = selectedWaiterSummary?.shiftSummary.status === "open";
+  const selectedWaiterIsClosed = selectedWaiterSummary?.shiftSummary.status === "closed";
+  const showNextShiftCarryOver = Boolean(selectedWaiterIsClosed) && recommendedOpeningAmount < 0;
 
-  const grandTotalOrders = summaries.reduce(
-    (sum, staff) => sum + staff.totalOrders,
-    0,
-  );
-  const grandTotalSales = summaries.reduce(
-    (sum, staff) => sum + staff.totalSales,
-    0,
-  );
-  const openTableTotal = openTableOrders.reduce(
-    (sum, order) => sum + Number(order.total),
-    0,
-  );
-  const tableOrderCounts = openTableOrders.reduce<Record<string, number>>(
-    (accumulator, order) => {
-      const tableName = order.table?.name ?? "Unknown";
-      accumulator[tableName] = (accumulator[tableName] ?? 0) + 1;
-      return accumulator;
-    },
-    {},
-  );
+  const grandTotalOrders = summaries.reduce((sum, staff) => sum + staff.totalOrders, 0);
+  const grandTotalSales = summaries.reduce((sum, staff) => sum + staff.totalSales, 0);
+  const openTableTotal = openTableOrders.reduce((sum, order) => sum + Number(order.total), 0);
+  const tableOrderCounts = openTableOrders.reduce<Record<string, number>>((accumulator, order) => {
+    const tableName = order.table?.name ?? "Unknown";
+    accumulator[tableName] = (accumulator[tableName] ?? 0) + 1;
+    return accumulator;
+  }, {});
   const currentTime = new Date().getTime();
   const alerts: Alert[] = [
     ...paymentDeferrals.map((deferral) => ({
@@ -798,8 +671,7 @@ export default async function ManagerPage({ searchParams }: ManagerPageProps) {
               id: `closed-shift-inconsistency-${summary.id}`,
               tone: "warning" as const,
               title: `${summary.fullName} has closed shift order inconsistencies`,
-              message:
-                "At least one order in the business day has no payment recorded.",
+              message: "At least one order in the business day has no payment recorded.",
             },
           ]
         : [],
@@ -820,16 +692,10 @@ export default async function ManagerPage({ searchParams }: ManagerPageProps) {
 
   return (
     <div className="p-6">
-      <ManagerPageHeader
-        fullName={currentUser.fullName}
-        businessDayLabel={businessDayLabel}
-      />
+      <ManagerPageHeader fullName={currentUser.fullName} businessDayLabel={businessDayLabel} />
 
       {balanceNotice ? (
-        <ToastOnMount
-          tone={balanceNotice.tone}
-          description={balanceNotice.message}
-        />
+        <ToastOnMount tone={balanceNotice.tone} description={balanceNotice.message} />
       ) : null}
 
       <ManagerMetricCards
@@ -853,14 +719,26 @@ export default async function ManagerPage({ searchParams }: ManagerPageProps) {
           selectedWaiterIsClosed={Boolean(selectedWaiterIsClosed)}
         />
 
-        <SelectedWaiterSummaryCard
-          selectedWaiterSummary={selectedWaiterSummary}
-        />
+        <SelectedWaiterSummaryCard selectedWaiterSummary={selectedWaiterSummary} />
       </div>
 
       <OpenTableOrdersSection openTableOrders={openTableOrders} />
 
       <WaiterBalanceSummaryTable summaries={summaries} />
     </div>
+  );
+}
+
+function ManagerTableHeader({ columns }: { columns: readonly string[] }) {
+  return (
+    <thead className="bg-muted/50">
+      <tr>
+        {columns.map((column) => (
+          <th key={column} className="text-foreground px-4 py-3 font-semibold">
+            {column}
+          </th>
+        ))}
+      </tr>
+    </thead>
   );
 }

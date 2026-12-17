@@ -1,4 +1,5 @@
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   Card,
@@ -6,7 +7,6 @@ import {
   MetricCard,
   Table,
   TableCell,
-  TableHead,
   ToneBadge,
 } from "@/components/admin/shared";
 import { Input } from "@/components/ui/input";
@@ -21,8 +21,7 @@ import {
 } from "../actions";
 
 const label = "grid gap-1 text-sm font-semibold text-foreground";
-const usd = (value: { toFixed(digits: number): string }) =>
-  `$${value.toFixed(2)}`;
+const usd = (value: { toFixed(digits: number): string }) => `$${value.toFixed(2)}`;
 
 export default async function PayrollPage() {
   await requirePermission(PERMISSIONS.PAYROLL_MANAGE);
@@ -47,9 +46,7 @@ export default async function PayrollPage() {
   ]);
   const finalized = runs.filter((run) => run.status === "FINALIZED");
   const paid = finalized.reduce(
-    (sum, run) =>
-      sum +
-      run.lines.reduce((lineSum, line) => lineSum + Number(line.netPay), 0),
+    (sum, run) => sum + run.lines.reduce((lineSum, line) => lineSum + Number(line.netPay), 0),
     0,
   );
   return (
@@ -68,10 +65,7 @@ export default async function PayrollPage() {
       <section className="grid gap-5 xl:grid-cols-2">
         <Card className="p-5">
           <h2 className="mb-4 font-bold">Add payroll adjustment</h2>
-          <form
-            action={createPayrollAdjustmentAction}
-            className="grid gap-3 sm:grid-cols-2"
-          >
+          <form action={createPayrollAdjustmentAction} className="grid gap-3 sm:grid-cols-2">
             <label className={label}>
               Worker
               <select name="workerId" className="h-9 rounded-lg border px-3">
@@ -102,13 +96,7 @@ export default async function PayrollPage() {
             </label>
             <label className={label}>
               Amount (USD)
-              <Input
-                name="amount"
-                type="number"
-                min="0.01"
-                step="0.01"
-                required
-              />
+              <Input name="amount" type="number" min="0.01" step="0.01" required />
             </label>
             <label className={label}>
               Reason
@@ -119,10 +107,7 @@ export default async function PayrollPage() {
         </Card>
         <Card className="p-5">
           <h2 className="mb-4 font-bold">Create payroll preview</h2>
-          <form
-            action={createPayrollRunAction}
-            className="grid gap-3 sm:grid-cols-2"
-          >
+          <form action={createPayrollRunAction} className="grid gap-3 sm:grid-cols-2">
             <label className={label}>
               Period start
               <Input name="periodStart" type="date" required />
@@ -133,35 +118,25 @@ export default async function PayrollPage() {
             </label>
             <Button type="submit">Create draft run</Button>
           </form>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Only approved attendance and approved adjustments are snapshotted.
-            Finalized periods cannot overlap.
+          <p className="text-muted-foreground mt-3 text-xs">
+            Only approved attendance and approved adjustments are snapshotted. Finalized periods
+            cannot overlap.
           </p>
         </Card>
       </section>
       <DataTableCard>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>Worker</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Period</TableHead>
-              <TableHead>Amount</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Action</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={["Worker", "Type", "Period", "Amount", "Status", "Action"]}
+          />
           <tbody>
             {adjustments.length ? (
               adjustments.map((row) => (
                 <tr key={row.id}>
-                  <TableCell className="font-semibold">
-                    {row.worker.fullName}
-                  </TableCell>
+                  <TableCell className="font-semibold">{row.worker.fullName}</TableCell>
                   <TableCell>{row.type}</TableCell>
                   <TableCell>
-                    {row.periodStart.toLocaleDateString()} –{" "}
-                    {row.periodEnd.toLocaleDateString()}
+                    {row.periodStart.toLocaleDateString()} – {row.periodEnd.toLocaleDateString()}
                   </TableCell>
                   <TableCell>{usd(row.amount)}</TableCell>
                   <TableCell>
@@ -172,11 +147,7 @@ export default async function PayrollPage() {
                   <TableCell>
                     {!row.approvedAt ? (
                       <form action={approvePayrollAdjustmentAction}>
-                        <input
-                          type="hidden"
-                          name="adjustmentId"
-                          value={row.id}
-                        />
+                        <input type="hidden" name="adjustmentId" value={row.id} />
                         <Button size="sm" variant="outline">
                           Approve
                         </Button>
@@ -203,16 +174,11 @@ export default async function PayrollPage() {
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="font-bold">
-                  {run.periodStart.toLocaleDateString()} –{" "}
-                  {run.periodEnd.toLocaleDateString()}
+                  {run.periodStart.toLocaleDateString()} – {run.periodEnd.toLocaleDateString()}
                 </h2>
                 <ToneBadge
                   tone={
-                    run.status === "FINALIZED"
-                      ? "green"
-                      : run.status === "VOIDED"
-                        ? "red"
-                        : "blue"
+                    run.status === "FINALIZED" ? "green" : run.status === "VOIDED" ? "red" : "blue"
                   }
                 >
                   {run.status}
@@ -237,11 +203,7 @@ export default async function PayrollPage() {
                   <form action={transitionPayrollRunAction}>
                     <input type="hidden" name="runId" value={run.id} />
                     <input type="hidden" name="action" value="VOID" />
-                    <input
-                      type="hidden"
-                      name="reason"
-                      value="Voided from payroll administration"
-                    />
+                    <input type="hidden" name="reason" value="Voided from payroll administration" />
                     <Button size="sm" variant="outline">
                       Void
                     </Button>
@@ -252,7 +214,7 @@ export default async function PayrollPage() {
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left text-muted-foreground">
+                  <tr className="text-muted-foreground text-left">
                     <th>Worker</th>
                     <th>Base</th>
                     <th>Overtime</th>
@@ -264,9 +226,7 @@ export default async function PayrollPage() {
                 <tbody>
                   {run.lines.map((line) => (
                     <tr className="border-t" key={line.id}>
-                      <td className="py-2 font-semibold">
-                        {line.worker.fullName}
-                      </td>
+                      <td className="py-2 font-semibold">{line.worker.fullName}</td>
                       <td>{usd(line.basePay)}</td>
                       <td>{usd(line.overtimePay)}</td>
                       <td>{usd(line.additions)}</td>

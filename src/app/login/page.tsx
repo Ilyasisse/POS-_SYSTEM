@@ -2,7 +2,7 @@
 import LoginPageClient from "@/components/auth/LoginPageClient";
 import { redirectAuthenticatedUser } from "@/lib/auth/redirect-authenticated-user";
 import { AuthPageSkeleton } from "@/components/auth/AuthPageSkeleton";
-import { customerReturnPath } from "@/lib/auth/customer-return-path";
+import { validateCustomerReturnPath } from "@/lib/auth/customer-return-path";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,7 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const { next } = await searchParams;
-  await redirectAuthenticatedUser(customerReturnPath(next ?? null));
+  await redirectAuthenticatedUser(validateCustomerReturnPath(next ?? null));
 
   return (
     <Suspense fallback={<LoginFallback />}>

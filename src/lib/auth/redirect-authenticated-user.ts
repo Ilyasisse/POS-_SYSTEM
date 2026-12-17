@@ -2,11 +2,12 @@ import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
 import { findAppUser } from "@/lib/auth/app-user";
-import type { CustomerReturnPath } from "@/lib/auth/customer-return-path";
+import {
+  validateCustomerReturnPath,
+  type CustomerReturnPath,
+} from "@/lib/auth/customer-return-path";
 
-export async function redirectAuthenticatedUser(
-  next: CustomerReturnPath | null = null,
-) {
+export async function redirectAuthenticatedUser(next: CustomerReturnPath | null = null) {
   const supabase = await createClient();
 
   const {
@@ -18,7 +19,8 @@ export async function redirectAuthenticatedUser(
   if (!error && user) {
     if (next) {
       const profile = await findAppUser(user.id);
-      if (profile?.role === "CUSTOMER" && profile.isActive) redirect(next);
+      if (profile?.role === "CUSTOMER" && profile.isActive)
+        redirect(validateCustomerReturnPath(next) ?? "/auth/redirect");
     }
     redirect("/auth/redirect");
   }

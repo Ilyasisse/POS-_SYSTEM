@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { Archive, ArrowLeft, RotateCcw } from "lucide-react";
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   Card,
   DataTableCard,
   Table,
   TableCell,
-  TableHead,
 } from "@/components/admin/shared";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,23 +47,11 @@ export default async function SupplyItemsPage() {
         >
           <div className="grid gap-1">
             <Label htmlFor="catalog-name">Name</Label>
-            <Input
-              id="catalog-name"
-              name="name"
-              required
-              maxLength={160}
-              placeholder="Milk"
-            />
+            <Input id="catalog-name" name="name" required maxLength={160} placeholder="Milk" />
           </div>
           <div className="grid gap-1">
             <Label htmlFor="catalog-unit">Unit</Label>
-            <Input
-              id="catalog-unit"
-              name="unit"
-              required
-              maxLength={40}
-              placeholder="kg or box"
-            />
+            <Input id="catalog-unit" name="unit" required maxLength={40} placeholder="kg or box" />
           </div>
           <div className="grid gap-1">
             <Label htmlFor="catalog-price">Default price</Label>
@@ -81,15 +69,7 @@ export default async function SupplyItemsPage() {
       </Card>
       <DataTableCard>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>Item</TableHead>
-              <TableHead>Unit</TableHead>
-              <TableHead>Default price</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Actions</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader columns={["Item", "Unit", "Default price", "Status", "Actions"]} />
           <tbody>
             {items.length ? (
               items.map((item) => {
@@ -138,10 +118,7 @@ export default async function SupplyItemsPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex gap-2">
-                        <form
-                          id={updateFormId}
-                          action={updateSupplyCatalogItem}
-                        >
+                        <form id={updateFormId} action={updateSupplyCatalogItem}>
                           <Input type="hidden" name="id" value={item.id} />
                         </form>
                         {item.isActive ? (
@@ -151,11 +128,7 @@ export default async function SupplyItemsPage() {
                         ) : null}
                         <form action={setSupplyCatalogItemActive}>
                           <Input type="hidden" name="id" value={item.id} />
-                          <Input
-                            type="hidden"
-                            name="active"
-                            value={String(!item.isActive)}
-                          />
+                          <Input type="hidden" name="active" value={String(!item.isActive)} />
                           <Button size="sm" variant="outline">
                             {item.isActive ? (
                               <Archive className="size-4" />
@@ -172,19 +145,16 @@ export default async function SupplyItemsPage() {
               })
             ) : (
               <tr>
-                <TableCell
-                  colSpan={5}
-                  className="py-12 text-center text-muted-foreground"
-                >
+                <TableCell colSpan={5} className="text-muted-foreground py-12 text-center">
                   No catalog items yet.
                 </TableCell>
               </tr>
             )}
           </tbody>
         </Table>
-        <p className="p-4 text-sm text-muted-foreground">
-          {items.length} item{items.length === 1 ? "" : "s"} · Active prices are
-          defaults; one-time changes are made during daily entry.
+        <p className="text-muted-foreground p-4 text-sm">
+          {items.length} item{items.length === 1 ? "" : "s"} · Active prices are defaults; one-time
+          changes are made during daily entry.
         </p>
       </DataTableCard>
     </AdminPage>

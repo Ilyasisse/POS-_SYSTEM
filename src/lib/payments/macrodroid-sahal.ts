@@ -27,19 +27,24 @@ const MESSAGE_TAIL = new RegExp(
   `^(.*?)\\s+Tar:?\\s+(\\d{2}\\/\\d{2}\\/\\d{2})\\s+(\\d{2}:\\d{2}:\\d{2})\\s*,?\\s*Haraagaagu\\s+waa\\s+\\$\\s*${MONEY}\\s*\\.?$`,
   "i",
 );
-const INCOMING = new RegExp(
-  `^Waxaad\\s+\\$\\s*${MONEY}\\s+ka\\s+heshay\\s+(.+)$`,
-  "i",
-);
-const OUTGOING = new RegExp(
-  `^\\$\\s*${MONEY}\\s+ayaad\\s+u\\s+dirtay\\s+(.+)$`,
-  "i",
-);
+const INCOMING = new RegExp(`^Waxaad\\s+\\$\\s*${MONEY}\\s+ka\\s+heshay\\s+(.+)$`, "i");
+const OUTGOING = new RegExp(`^\\$\\s*${MONEY}\\s+ayaad\\s+u\\s+dirtay\\s+(.+)$`, "i");
 
 function money(value: string) {
   const parsed = Number(value.replaceAll(",", ""));
   return Number.isFinite(parsed) && parsed >= 0 ? parsed.toFixed(2) : null;
 }
+
+const sahalDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Africa/Nairobi",
+  year: "2-digit",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
 function nairobiDate(dateValue: string, timeValue: string) {
   const [day, month, year] = dateValue.split("/").map(Number);
@@ -48,18 +53,8 @@ function nairobiDate(dateValue: string, timeValue: string) {
     `20${String(year).padStart(2, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}+03:00`,
   );
   if (Number.isNaN(date.getTime())) return null;
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Nairobi",
-    year: "2-digit",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
   const parts = Object.fromEntries(
-    formatter
+    sahalDateFormatter
       .formatToParts(date)
       .filter((part) => part.type !== "literal")
       .map((part) => [part.type, part.value]),
@@ -80,9 +75,7 @@ function normalizeSmsMessage(rawMessage: string) {
 
 export function fingerprintSms(sender: string, rawMessage: string) {
   return createHash("sha256")
-    .update(
-      `${sender.trim().toUpperCase()}\n${normalizeSmsMessage(rawMessage)}`,
-    )
+    .update(`${sender.trim().toUpperCase()}\n${normalizeSmsMessage(rawMessage)}`)
     .digest("hex");
 }
 
@@ -104,8 +97,7 @@ export function parseSahalMessage(rawMessage: string): ParsedSahalMessage {
       ok: false,
       direction: "UNKNOWN",
       status: "NEEDS_REVIEW",
-      error:
-        "The transaction date, time, or provider balance could not be parsed.",
+      error: "The transaction date, time, or provider balance could not be parsed.",
     };
   }
 
@@ -118,13 +110,7 @@ export function parseSahalMessage(rawMessage: string): ParsedSahalMessage {
   const amount = money((incoming ?? outgoing)?.[1] ?? "");
   const counterpartyLabel = (incoming ?? outgoing)?.[2]?.trim() ?? "";
 
-  if (
-    !direction ||
-    !amount ||
-    !counterpartyLabel ||
-    !transactionAt ||
-    providerBalance === null
-  ) {
+  if (!direction || !amount || !counterpartyLabel || !transactionAt || providerBalance === null) {
     return {
       ok: false,
       direction: "UNKNOWN",
@@ -143,9 +129,7 @@ export function parseSahalMessage(rawMessage: string): ParsedSahalMessage {
     amount,
     currency: "USD",
     counterpartyLabel,
-    counterpartyIdentifiers: [
-      ...new Set(counterpartyLabel.match(/\d{5,}/g) ?? []),
-    ],
+    counterpartyIdentifiers: [...new Set(counterpartyLabel.match(/\d{5,}/g) ?? [])],
     transactionAt,
     providerBalance,
   };

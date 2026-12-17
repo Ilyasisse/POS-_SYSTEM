@@ -1,5 +1,6 @@
 ﻿import AutoSubmitSelect from "@/components/AutoSubmitSelect";
 import {
+  TableColumnsHeader,
   PaginationBar,
   AdminPage,
   PrimaryLink,
@@ -8,7 +9,6 @@ import {
   Table,
   DataTableCard,
   TableCell,
-  TableHead,
   StatusBadge,
 } from "@/components/admin/shared";
 import { queryStringWithoutPage } from "@/components/admin/shared/ui/queryStringWithoutPage";
@@ -112,18 +112,9 @@ export default async function AdminProductsPage({ searchParams }: AdminProductsP
           </AutoSubmitSelect>
         </SearchToolbar>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>#</TableHead>
-              <TableHead>Image</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead>Category</TableHead>
-              <TableHead>Price</TableHead>
-              <TableHead>Availability</TableHead>
-              <TableHead>Stock</TableHead>
-              <TableHead>Action</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={["#", "Image", "Name", "Category", "Price", "Availability", "Stock", "Action"]}
+          />
           <tbody>
             {productsList.length === 0 ? (
               <tr>

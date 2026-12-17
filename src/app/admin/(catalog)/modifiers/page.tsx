@@ -1,5 +1,6 @@
 ﻿import AutoSubmitSelect from "@/components/AutoSubmitSelect";
 import {
+  TableColumnsHeader,
   PaginationBar,
   AdminPage,
   PrimaryLink,
@@ -8,7 +9,6 @@ import {
   Table,
   DataTableCard,
   TableCell,
-  TableHead,
   StatusBadge,
 } from "@/components/admin/shared";
 import { queryStringWithoutPage } from "@/components/admin/shared/ui/queryStringWithoutPage";
@@ -96,17 +96,9 @@ export default async function AdminModifiersPage({ searchParams }: AdminModifier
           </AutoSubmitSelect>
         </SearchToolbar>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>#</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Products</TableHead>
-              <TableHead>Price</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Action</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={["#", "Name", "Type", "Products", "Price", "Status", "Action"]}
+          />
           <tbody>
             {modifiersList.length === 0 ? (
               <tr>
