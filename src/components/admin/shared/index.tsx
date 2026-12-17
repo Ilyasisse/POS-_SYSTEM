@@ -1,13 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,6 +10,7 @@ import { Table, TableCell, TableHead } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 export { Button, Card, Table, TableCell, TableHead };
+export { TableColumnsHeader } from "@/components/ui/table-columns-header";
 
 export function AdminPage({
   title,
@@ -42,13 +36,7 @@ export function AdminPage({
   );
 }
 
-export function DataTableCard({
-  children,
-  footer,
-}: {
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
+export function DataTableCard({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
     <Card className="gap-0 overflow-hidden py-0">
       {children}
@@ -68,11 +56,9 @@ export function MetricCard({
 }) {
   return (
     <Card className="gap-1 p-5">
-      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+      <p className="text-muted-foreground text-sm font-medium">{label}</p>
       <p className="text-3xl font-semibold tracking-tight">{value}</p>
-      {helper ? (
-        <p className="text-xs text-muted-foreground">{helper}</p>
-      ) : null}
+      {helper ? <p className="text-muted-foreground text-xs">{helper}</p> : null}
     </Card>
   );
 }
@@ -91,13 +77,10 @@ export function SearchToolbar({
   clearHref: string;
 }) {
   return (
-    <form
-      method="get"
-      className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center"
-    >
+    <form method="get" className="flex flex-col gap-3 border-b p-4 lg:flex-row lg:items-center">
       <label className="relative min-w-0 flex-1">
         <span className="sr-only">{placeholder}</span>
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
         <Input
           name="q"
           type="search"
@@ -133,13 +116,7 @@ export function ClearFiltersLink({
   );
 }
 
-export function PrimaryLink({
-  href,
-  children,
-}: {
-  href: string;
-  children: ReactNode;
-}) {
+export function PrimaryLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Button asChild>
       <Link prefetch={false} href={href}>
@@ -164,7 +141,7 @@ export function PaginationBar({
   const prefix = baseQuery ? `${baseQuery}&` : "?";
 
   return (
-    <div className="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+    <div className="text-muted-foreground flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
       <p>{totalLabel}</p>
       <div className="flex items-center gap-2">
         <Button
@@ -188,9 +165,7 @@ export function PaginationBar({
           asChild
           variant="outline"
           size="icon"
-          className={cn(
-            currentPage >= totalPages && "pointer-events-none opacity-40",
-          )}
+          className={cn(currentPage >= totalPages && "pointer-events-none opacity-40")}
         >
           <Link
             prefetch={false}
@@ -219,25 +194,14 @@ export function RowActions({
           <Pencil />
         </Link>
       </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={deleteLabel}
-      >
+      <Button type="button" variant="ghost" size="icon" aria-label={deleteLabel}>
         <Trash2 className="text-destructive" />
       </Button>
     </div>
   );
 }
 
-export function StatusBadge({
-  active,
-  label,
-}: {
-  active: boolean;
-  label?: string;
-}) {
+export function StatusBadge({ active, label }: { active: boolean; label?: string }) {
   return (
     <Badge
       variant="outline"
@@ -262,8 +226,7 @@ export function ToneBadge({
   const classes = {
     green: "border-success/25 bg-success/10 text-success dark:text-success",
     red: "border-destructive/25 bg-destructive/10 text-destructive",
-    amber:
-      "border-warning/30 bg-warning/15 text-warning-foreground dark:text-warning",
+    amber: "border-warning/30 bg-warning/15 text-warning-foreground dark:text-warning",
     blue: "border-info/25 bg-info/10 text-info dark:text-info",
     slate: "border-border bg-muted text-muted-foreground",
   }[tone];

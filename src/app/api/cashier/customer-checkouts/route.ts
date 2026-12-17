@@ -24,13 +24,7 @@ export async function GET(request: Request) {
     prisma.customerCheckout.findMany({
       where: {
         status: {
-          in: [
-            "PENDING",
-            "REVIEW",
-            "EXPIRED",
-            "PAYMENT_RECEIVED",
-            "NEEDS_HELP",
-          ],
+          in: ["PENDING", "REVIEW", "EXPIRED", "PAYMENT_RECEIVED", "NEEDS_HELP"],
         },
       },
       orderBy: { createdAt: "asc" },
@@ -54,9 +48,11 @@ export async function GET(request: Request) {
         method: "GOLIS",
         amount: { not: null },
         assignedPaymentRequestId: null,
+        assignedOrderId: null,
       },
-      orderBy: { receivedAt: "asc" },
-      take: 100,
+      orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
+      skip: receiptPage * 100,
+      take: 101,
       select: {
         id: true,
         amount: true,

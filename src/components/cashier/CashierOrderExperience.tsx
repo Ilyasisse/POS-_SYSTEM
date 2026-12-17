@@ -1,5 +1,6 @@
 "use client";
-
+import type { ActionDispatch } from "react";
+import type { CartLine } from "@/lib/types";
 import {
   useDeferredValue,
   useEffect,
@@ -34,8 +35,10 @@ import {
   getProductModifierGroups,
   type SelectedModifiersMap,
 } from "@/components/customer/customer-order-utils";
-
-type TableOption = { id: string; name: string };
+type TableOption = {
+  id: string;
+  name: string;
+};
 type Props = {
   tables: TableOption[];
   initialTableId?: string;
@@ -56,21 +59,55 @@ type State = {
   error: string;
 };
 type Action =
-  | { type: "table"; value: string }
-  | { type: "category"; value: string }
-  | { type: "search"; value: string }
-  | { type: "note"; value: string }
-  | { type: "paymentMethod"; value: string }
-  | { type: "modifierOpen"; product: Product }
-  | { type: "modifierClose" }
-  | { type: "cartOpen" }
-  | { type: "cartClose" }
-  | { type: "cleared" }
-  | { type: "added" }
-  | { type: "submitting" }
-  | { type: "failed"; error: string }
-  | { type: "finished" };
-
+  | {
+      type: "table";
+      value: string;
+    }
+  | {
+      type: "category";
+      value: string;
+    }
+  | {
+      type: "search";
+      value: string;
+    }
+  | {
+      type: "note";
+      value: string;
+    }
+  | {
+      type: "paymentMethod";
+      value: string;
+    }
+  | {
+      type: "modifierOpen";
+      product: Product;
+    }
+  | {
+      type: "modifierClose";
+    }
+  | {
+      type: "cartOpen";
+    }
+  | {
+      type: "cartClose";
+    }
+  | {
+      type: "cleared";
+    }
+  | {
+      type: "added";
+    }
+  | {
+      type: "submitting";
+    }
+  | {
+      type: "failed";
+      error: string;
+    }
+  | {
+      type: "finished";
+    };
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "table":
@@ -108,7 +145,6 @@ function reducer(state: State, action: Action): State {
       return { ...state, submitting: false };
   }
 }
-
 function getCategories(categories: Category[], products: Product[]) {
   if (categories.length) return categories;
   return Array.from(
@@ -132,22 +168,17 @@ function getCategories(categories: Category[], products: Product[]) {
     ).values(),
   );
 }
-
 function useDesktopCartPanel() {
   const [isDesktop, setIsDesktop] = useState(false);
-
   useEffect(() => {
     const mediaQuery = window.matchMedia("(min-width: 1024px)");
     const updateMatch = () => setIsDesktop(mediaQuery.matches);
-
     updateMatch();
     mediaQuery.addEventListener("change", updateMatch);
     return () => mediaQuery.removeEventListener("change", updateMatch);
   }, []);
-
   return isDesktop;
 }
-
 function TablePicker({
   open,
   tables,
@@ -197,7 +228,6 @@ function TablePicker({
     </Dialog>
   );
 }
-
 export default function CashierOrderExperience({
   tables,
   initialTableId = "",
@@ -205,7 +235,10 @@ export default function CashierOrderExperience({
   workflow,
 }: Props) {
   const isV1 = workflow === "V1";
-  const submission = useRef<{ key: string; body: string } | null>(null);
+  const submission = useRef<{
+    key: string;
+    body: string;
+  } | null>(null);
   const submitting = useRef(false);
   const isTakeaway = orderType === "TAKEOUT";
   const router = useRouter();
@@ -273,7 +306,6 @@ export default function CashierOrderExperience({
     state.modifierOpen,
     selectedCategory,
   );
-
   function addProduct(product: Product) {
     if (product.category?.station === "BARISTA" && !baristas.length) {
       dispatch({
@@ -294,7 +326,6 @@ export default function CashierOrderExperience({
     });
     dispatch({ type: "added" });
   }
-
   function confirmModifiers(
     product: Product,
     selected: SelectedModifiersMap,
@@ -315,7 +346,6 @@ export default function CashierOrderExperience({
     dispatch({ type: "modifierClose" });
     dispatch({ type: "added" });
   }
-
   async function sendOrder() {
     if (submitting.current) return;
     if (!isV1 && !isTakeaway && !state.tableId) {
@@ -373,7 +403,11 @@ export default function CashierOrderExperience({
       if (!response.ok) throw new Error(data?.error || "The order could not be sent.");
       clearCart();
       submission.current = null;
-      if (isV1) toast({ tone: "success", description: "Order sent to the kitchen and recorded as unpaid." });
+      if (isV1)
+        toast({
+          tone: "success",
+          description: "Order sent to the kitchen and recorded as unpaid.",
+        });
       router.push(
         isV1
           ? "/cashiers/v1?orderStatus=sent"
@@ -390,7 +424,6 @@ export default function CashierOrderExperience({
       dispatch({ type: "finished" });
     }
   }
-
   return (
     <main
       className="bg-size[28px_28px,auto] text-foreground relative min-h-dvh overflow-hidden bg-[linear-gradient(120deg,rgba(31,41,55,0.10)_0_1px,transparent_1px_100%),linear-gradient(180deg,#f4eadb_0%,#fffaf3_34%,#e7d1b1_100%)] dark:bg-[linear-gradient(120deg,rgba(255,255,255,0.04)_0_1px,transparent_1px_100%),linear-gradient(180deg,var(--background)_0%,var(--card)_45%,var(--background)_100%)]"
@@ -446,36 +479,19 @@ export default function CashierOrderExperience({
               onProductClick={addProduct}
             />
           </div>
-          <CustomerCartPanel
-            mode="cashier"
-            tableName={isV1 ? "New order" : isTakeaway ? "Takeaway order" : tableName}
+          <CashierCartPanel
+            isV1={isV1}
+            isTakeaway={isTakeaway}
+            tableName={tableName}
             cart={cart}
-            customerName=""
-            customerPhone=""
-            orderNote={state.orderNote}
+            state={state}
             cartSubtotal={cartSubtotal}
             cartCount={cartCount}
-            isSubmitting={state.submitting}
-            submitMessage={state.message}
-            submitError={state.error}
-            onClose={() => dispatch({ type: "cartClose" })}
-            onCustomerNameChange={() => undefined}
-            onCustomerPhoneChange={() => undefined}
-            onOrderNoteChange={(value) => dispatch({ type: "note", value })}
-            paymentMethod={isTakeaway ? state.paymentMethod : undefined}
-            checkoutLabel={
-              isV1 ? "Send to Kitchen" : isTakeaway ? "Pay and send to kitchen" : undefined
-            }
-            onPaymentMethodChange={
-              isTakeaway ? (value) => dispatch({ type: "paymentMethod", value }) : undefined
-            }
-            onChangeQuantity={changeQuantity}
-            onRemove={removeFromCart}
-            onClearCart={() => {
-              clearCart();
-              dispatch({ type: "cleared" });
-            }}
-            onCheckout={sendOrder}
+            dispatch={dispatch}
+            changeQuantity={changeQuantity}
+            removeFromCart={removeFromCart}
+            clearCart={clearCart}
+            sendOrder={sendOrder}
           />
         </div>
       </div>
@@ -486,38 +502,142 @@ export default function CashierOrderExperience({
         onClose={() => dispatch({ type: "modifierClose" })}
         onConfirm={confirmModifiers}
       />
-      <CustomerCartSheet
-        mode="cashier"
-        tableName={isV1 ? "New order" : isTakeaway ? "Takeaway order" : tableName}
-        open={state.cartOpen && !isDesktopCartPanel}
+      <CashierCartSheet
+        isV1={isV1}
+        isTakeaway={isTakeaway}
+        tableName={tableName}
+        state={state}
+        isDesktopCartPanel={isDesktopCartPanel}
         cart={cart}
-        customerName=""
-        customerPhone=""
-        orderNote={state.orderNote}
         cartSubtotal={cartSubtotal}
         cartCount={cartCount}
-        isSubmitting={state.submitting}
-        submitMessage={state.message}
-        submitError={state.error}
-        onClose={() => dispatch({ type: "cartClose" })}
-        onCustomerNameChange={() => undefined}
-        onCustomerPhoneChange={() => undefined}
-        onOrderNoteChange={(value) => dispatch({ type: "note", value })}
-        paymentMethod={isTakeaway ? state.paymentMethod : undefined}
-        checkoutLabel={
-          isV1 ? "Send to Kitchen" : isTakeaway ? "Pay and send to kitchen" : undefined
-        }
-        onPaymentMethodChange={
-          isTakeaway ? (value) => dispatch({ type: "paymentMethod", value }) : undefined
-        }
-        onChangeQuantity={changeQuantity}
-        onRemove={removeFromCart}
-        onClearCart={() => {
-          clearCart();
-          dispatch({ type: "cleared" });
-        }}
-        onCheckout={sendOrder}
+        dispatch={dispatch}
+        changeQuantity={changeQuantity}
+        removeFromCart={removeFromCart}
+        clearCart={clearCart}
+        sendOrder={sendOrder}
       />
     </main>
+  );
+}
+function CashierCartPanel({
+  isV1,
+  isTakeaway,
+  tableName,
+  cart,
+  state,
+  cartSubtotal,
+  cartCount,
+  dispatch,
+  changeQuantity,
+  removeFromCart,
+  clearCart,
+  sendOrder,
+}: {
+  isV1: boolean;
+  isTakeaway: boolean;
+  tableName: string;
+  cart: CartLine[];
+  state: State;
+  cartSubtotal: number;
+  cartCount: number;
+  dispatch: ActionDispatch<[action: Action]>;
+  changeQuantity: (cartKey: string, delta: number) => void;
+  removeFromCart: (cartKey: string) => void;
+  clearCart: () => void;
+  sendOrder: () => Promise<void>;
+}) {
+  return (
+    <CustomerCartPanel
+      mode="cashier"
+      tableName={isV1 ? "New order" : isTakeaway ? "Takeaway order" : tableName}
+      cart={cart}
+      customerName=""
+      customerPhone=""
+      orderNote={state.orderNote}
+      cartSubtotal={cartSubtotal}
+      cartCount={cartCount}
+      isSubmitting={state.submitting}
+      submitMessage={state.message}
+      submitError={state.error}
+      onClose={() => dispatch({ type: "cartClose" })}
+      onCustomerNameChange={() => undefined}
+      onCustomerPhoneChange={() => undefined}
+      onOrderNoteChange={(value) => dispatch({ type: "note", value })}
+      paymentMethod={isTakeaway ? state.paymentMethod : undefined}
+      checkoutLabel={isV1 ? "Send to Kitchen" : isTakeaway ? "Pay and send to kitchen" : undefined}
+      onPaymentMethodChange={
+        isTakeaway ? (value) => dispatch({ type: "paymentMethod", value }) : undefined
+      }
+      onChangeQuantity={changeQuantity}
+      onRemove={removeFromCart}
+      onClearCart={() => {
+        clearCart();
+        dispatch({ type: "cleared" });
+      }}
+      onCheckout={sendOrder}
+    />
+  );
+}
+function CashierCartSheet({
+  isV1,
+  isTakeaway,
+  tableName,
+  state,
+  isDesktopCartPanel,
+  cart,
+  cartSubtotal,
+  cartCount,
+  dispatch,
+  changeQuantity,
+  removeFromCart,
+  clearCart,
+  sendOrder,
+}: {
+  isV1: boolean;
+  isTakeaway: boolean;
+  tableName: string;
+  state: State;
+  isDesktopCartPanel: boolean;
+  cart: CartLine[];
+  cartSubtotal: number;
+  cartCount: number;
+  dispatch: ActionDispatch<[action: Action]>;
+  changeQuantity: (cartKey: string, delta: number) => void;
+  removeFromCart: (cartKey: string) => void;
+  clearCart: () => void;
+  sendOrder: () => Promise<void>;
+}) {
+  return (
+    <CustomerCartSheet
+      mode="cashier"
+      tableName={isV1 ? "New order" : isTakeaway ? "Takeaway order" : tableName}
+      open={state.cartOpen && !isDesktopCartPanel}
+      cart={cart}
+      customerName=""
+      customerPhone=""
+      orderNote={state.orderNote}
+      cartSubtotal={cartSubtotal}
+      cartCount={cartCount}
+      isSubmitting={state.submitting}
+      submitMessage={state.message}
+      submitError={state.error}
+      onClose={() => dispatch({ type: "cartClose" })}
+      onCustomerNameChange={() => undefined}
+      onCustomerPhoneChange={() => undefined}
+      onOrderNoteChange={(value) => dispatch({ type: "note", value })}
+      paymentMethod={isTakeaway ? state.paymentMethod : undefined}
+      checkoutLabel={isV1 ? "Send to Kitchen" : isTakeaway ? "Pay and send to kitchen" : undefined}
+      onPaymentMethodChange={
+        isTakeaway ? (value) => dispatch({ type: "paymentMethod", value }) : undefined
+      }
+      onChangeQuantity={changeQuantity}
+      onRemove={removeFromCart}
+      onClearCart={() => {
+        clearCart();
+        dispatch({ type: "cleared" });
+      }}
+      onCheckout={sendOrder}
+    />
   );
 }

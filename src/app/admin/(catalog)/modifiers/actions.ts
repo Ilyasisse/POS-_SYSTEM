@@ -13,14 +13,13 @@ function readModifierInput(formData: FormData) {
   const pronunciationAudioUrl = String(formData.get("pronunciationAudioUrl") || "").trim();
   const productIds = [
     ...new Set(
-      formData.getAll("productIds")
+      formData
+        .getAll("productIds")
         .filter((value): value is string => typeof value === "string")
         .map((value) => value.trim())
         .filter(Boolean),
     ),
   ];
-
-  console.log(productIds)
 
   if (!name) throw new Error("Modifier name is required.");
   if (!Number.isFinite(price) || price < 0) throw new Error("Price must be a valid number.");

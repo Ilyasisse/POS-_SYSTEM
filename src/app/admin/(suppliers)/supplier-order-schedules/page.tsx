@@ -1,12 +1,12 @@
 import Link from "next/link";
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   DataTableCard,
   MetricCard,
   Table,
   TableCell,
-  TableHead,
   ToneBadge,
 } from "@/components/admin/shared";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -41,9 +41,7 @@ export default async function SupplierOrderSchedulesPage({
     orderBy: { createdAt: "desc" },
   });
   const active = schedules.filter((schedule) => schedule.isActive).length;
-  const failed = schedules.filter(
-    (schedule) => schedule.runs[0]?.status === "FAILED",
-  ).length;
+  const failed = schedules.filter((schedule) => schedule.runs[0]?.status === "FAILED").length;
   return (
     <AdminPage
       title="WhatsApp supplier ordering"
@@ -77,16 +75,16 @@ export default async function SupplierOrderSchedulesPage({
       </section>
       <DataTableCard>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>Schedule</TableHead>
-              <TableHead>Supplier</TableHead>
-              <TableHead>Employees</TableHead>
-              <TableHead>Next invitation</TableHead>
-              <TableHead>Recurrence</TableHead>
-              <TableHead>Status</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={[
+              "Schedule",
+              "Supplier",
+              "Employees",
+              "Next invitation",
+              "Recurrence",
+              "Status",
+            ]}
+          />
           <tbody>
             {schedules.length ? (
               schedules.map((schedule) => (
@@ -95,20 +93,16 @@ export default async function SupplierOrderSchedulesPage({
                     <Link
                       prefetch={false}
                       href={`/admin/supplier-order-schedules/${schedule.id}`}
-                      className="font-semibold text-primary hover:underline"
+                      className="text-primary font-semibold hover:underline"
                     >
                       {schedule.name}
                     </Link>
-                    <div className="text-xs text-muted-foreground">
-                      {schedule._count.runs} runs
-                    </div>
+                    <div className="text-muted-foreground text-xs">{schedule._count.runs} runs</div>
                   </TableCell>
                   <TableCell>{schedule.supplier.name}</TableCell>
                   <TableCell>{schedule._count.recipients}</TableCell>
                   <TableCell>
-                    {schedule.nextInviteAt
-                      ? dateTime.format(schedule.nextInviteAt)
-                      : "Complete"}
+                    {schedule.nextInviteAt ? dateTime.format(schedule.nextInviteAt) : "Complete"}
                   </TableCell>
                   <TableCell>
                     {schedule.recurrenceUnit

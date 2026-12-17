@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   Card,
@@ -10,7 +11,6 @@ import {
   StatusBadge,
   Table,
   TableCell,
-  TableHead,
   ToneBadge,
 } from "@/components/admin/shared";
 import { ToastOnMount } from "@/components/ui/toast";
@@ -90,28 +90,17 @@ function SupplierCatalogTable({
   return (
     <DataTableCard>
       <Table>
-        <thead>
-          <tr>
-            <TableHead>Item</TableHead>
-            <TableHead>Current price</TableHead>
-            <TableHead>Last ordered</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Update</TableHead>
-          </tr>
-        </thead>
+        <TableColumnsHeader
+          columns={["Item", "Current price", "Last ordered", "Status", "Update"]}
+        />
         <tbody>
           {rows.length ? (
             rows.map((item) => {
               const itemName =
-                item.product?.name ??
-                item.inventorySupply?.name ??
-                "Unavailable item";
+                item.product?.name ?? item.inventorySupply?.name ?? "Unavailable item";
               const itemType = item.product ? "Product" : "Inventory supply";
               const lastOrder = item.purchaseOrderItems[0];
-              const trend = getSupplierCatalogPriceTrend(
-                item.unitPrice,
-                lastOrder?.unitPrice,
-              );
+              const trend = getSupplierCatalogPriceTrend(item.unitPrice, lastOrder?.unitPrice);
               const trendTone =
                 trend === "increased"
                   ? "red"
@@ -125,9 +114,7 @@ function SupplierCatalogTable({
                 <tr key={item.id} className="border-t align-top">
                   <TableCell>
                     <div className="font-semibold">{itemName}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {itemType}
-                    </div>
+                    <div className="text-muted-foreground text-xs">{itemType}</div>
                   </TableCell>
                   <TableCell>
                     <div className="font-semibold tabular-nums">
@@ -141,14 +128,12 @@ function SupplierCatalogTable({
                         <div className="tabular-nums">
                           {formatMoney(Number(lastOrder.unitPrice))}
                         </div>
-                        <div className="text-xs text-muted-foreground">
+                        <div className="text-muted-foreground text-xs">
                           PO #{lastOrder.purchaseOrder.orderNumber}
                         </div>
                       </>
                     ) : (
-                      <span className="text-muted-foreground">
-                        No order history
-                      </span>
+                      <span className="text-muted-foreground">No order history</span>
                     )}
                   </TableCell>
                   <TableCell>
@@ -159,16 +144,8 @@ function SupplierCatalogTable({
                       action={updateSupplierCatalogItem}
                       className="grid min-w-64 gap-3 sm:grid-cols-2"
                     >
-                      <Input
-                        type="hidden"
-                        name="supplierId"
-                        value={supplierId}
-                      />
-                      <Input
-                        type="hidden"
-                        name="catalogItemId"
-                        value={item.id}
-                      />
+                      <Input type="hidden" name="supplierId" value={supplierId} />
+                      <Input type="hidden" name="catalogItemId" value={item.id} />
                       <div className="grid gap-1.5">
                         <Label htmlFor={`catalog-${item.id}-unit`}>Unit</Label>
                         <Input
@@ -180,9 +157,7 @@ function SupplierCatalogTable({
                         />
                       </div>
                       <div className="grid gap-1.5">
-                        <Label htmlFor={`catalog-${item.id}-price`}>
-                          Price
-                        </Label>
+                        <Label htmlFor={`catalog-${item.id}-price`}>Price</Label>
                         <Input
                           id={`catalog-${item.id}-price`}
                           name="unitPrice"
@@ -215,9 +190,7 @@ function SupplierCatalogTable({
             })
           ) : (
             <tr>
-              <TableCell colSpan={5}>
-                No catalog items have been assigned.
-              </TableCell>
+              <TableCell colSpan={5}>No catalog items have been assigned.</TableCell>
             </tr>
           )}
         </tbody>
@@ -332,17 +305,13 @@ export default async function SupplierCatalogPage({
     (sum, bill) => sum + Number(bill.totalAmount) - Number(bill.paidAmount),
     0,
   );
-  const totalCashPaid = supplier.payments.reduce(
-    (sum, payment) => sum + Number(payment.amount),
-    0,
-  );
+  const totalCashPaid = supplier.payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
   const credit = supplier.payments.reduce(
     (sum, payment) =>
       sum +
       Number(payment.amount) -
       payment.allocations.reduce(
-        (allocationSum, allocation) =>
-          allocationSum + Number(allocation.amount),
+        (allocationSum, allocation) => allocationSum + Number(allocation.amount),
         0,
       ),
     0,
@@ -374,9 +343,7 @@ export default async function SupplierCatalogPage({
       {notice ? (
         <ToastOnMount
           tone={notice.tone as "success" | "error"}
-          title={
-            notice.tone === "error" ? "Catalog not changed" : "Catalog updated"
-          }
+          title={notice.tone === "error" ? "Catalog not changed" : "Catalog updated"}
           description={notice.message}
         />
       ) : null}
@@ -384,10 +351,7 @@ export default async function SupplierCatalogPage({
       <section className="grid gap-4 sm:grid-cols-3">
         <MetricCard label="Catalog items" value={rows.length} />
         <MetricCard label="Active items" value={activeCount} />
-        <MetricCard
-          label="Prices changed since last order"
-          value={changedCount}
-        />
+        <MetricCard label="Prices changed since last order" value={changedCount} />
       </section>
 
       <SupplierAccountSection
@@ -402,9 +366,8 @@ export default async function SupplierCatalogPage({
       <Card className="p-5">
         <div className="mb-4">
           <h2 className="font-semibold">Add catalog item</h2>
-          <p className="text-sm text-muted-foreground">
-            Only active products and inventory supplies not already assigned are
-            shown.
+          <p className="text-muted-foreground text-sm">
+            Only active products and inventory supplies not already assigned are shown.
           </p>
         </div>
         <CatalogItemCreateForm

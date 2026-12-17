@@ -1,5 +1,6 @@
 ﻿import AutoSubmitSelect from "@/components/AutoSubmitSelect";
 import {
+  TableColumnsHeader,
   AdminPage,
   PrimaryLink,
   RowActions,
@@ -7,7 +8,6 @@ import {
   Table,
   DataTableCard,
   TableCell,
-  TableHead,
   StatusBadge,
 } from "@/components/admin/shared";
 import { prisma } from "@/lib/prisma";
@@ -20,9 +20,7 @@ type ModifierGroupsPageProps = {
   }>;
 };
 
-export default async function ModifierGroupsPage({
-  searchParams,
-}: ModifierGroupsPageProps) {
+export default async function ModifierGroupsPage({ searchParams }: ModifierGroupsPageProps) {
   const params = await searchParams;
   const q = params?.q?.trim() ?? "";
   const status = normalizeFilterChoice(
@@ -53,13 +51,11 @@ export default async function ModifierGroupsPage({
     <AdminPage
       title="Modifier Groups"
       description="Group modifiers for every selection"
-      action={
-        <PrimaryLink href="/admin/modifier-groups/new">Add Group</PrimaryLink>
-      }
+      action={<PrimaryLink href="/admin/modifier-groups/new">Add Group</PrimaryLink>}
     >
       <DataTableCard
         footer={
-          <p className="text-sm font-medium text-muted-foreground">
+          <p className="text-muted-foreground text-sm font-medium">
             Showing 1 to {groups.length} of {groups.length} groups
           </p>
         }
@@ -77,18 +73,9 @@ export default async function ModifierGroupsPage({
           </AutoSubmitSelect>
         </SearchToolbar>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>#</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead>Selection Type</TableHead>
-              <TableHead>Min</TableHead>
-              <TableHead>Max</TableHead>
-              <TableHead>Modifiers</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Action</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={["#", "Name", "Selection Type", "Min", "Max", "Modifiers", "Status", "Action"]}
+          />
           <tbody>
             {groups.length === 0 ? (
               <tr>
@@ -98,16 +85,10 @@ export default async function ModifierGroupsPage({
               </tr>
             ) : (
               groups.map((group, index) => (
-                <tr key={group.id} className="border-b border-border">
-                  <TableCell className="font-bold text-muted-foreground">
-                    {index + 1}
-                  </TableCell>
-                  <TableCell className="font-black text-foreground">
-                    {group.name}
-                  </TableCell>
-                  <TableCell>
-                    {group.isRequired ? "Required" : "Optional"}
-                  </TableCell>
+                <tr key={group.id} className="border-border border-b">
+                  <TableCell className="text-muted-foreground font-bold">{index + 1}</TableCell>
+                  <TableCell className="text-foreground font-black">{group.name}</TableCell>
+                  <TableCell>{group.isRequired ? "Required" : "Optional"}</TableCell>
                   <TableCell>{group.minSelect}</TableCell>
                   <TableCell>{group.maxSelect}</TableCell>
                   <TableCell>{group._count.modifiers}</TableCell>
@@ -115,9 +96,7 @@ export default async function ModifierGroupsPage({
                     <StatusBadge active={group.isActive} />
                   </TableCell>
                   <TableCell>
-                    <RowActions
-                      editHref={`/admin/modifier-groups/${group.id}`}
-                    />
+                    <RowActions editHref={`/admin/modifier-groups/${group.id}`} />
                   </TableCell>
                 </tr>
               ))

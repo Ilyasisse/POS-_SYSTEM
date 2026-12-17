@@ -1,5 +1,7 @@
 "use server";
 
+import { after } from "next/server";
+
 import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -31,9 +33,7 @@ function values(formData: FormData, key: string) {
   return formData.getAll(key).map((value) => String(value));
 }
 
-function recurrenceFromFormData(
-  formData: FormData,
-): SupplierInvoiceRecurrenceInput {
+function recurrenceFromFormData(formData: FormData): SupplierInvoiceRecurrenceInput {
   return {
     interval: text(formData, "recurrenceInterval"),
     unit: text(formData, "recurrenceUnit"),
@@ -55,18 +55,11 @@ function draftFromFormData(formData: FormData): SupplierInvoiceDraftInput {
   const expectedLength = kinds.length;
   if (
     !expectedLength ||
-    [
-      catalogItemIds,
-      itemNames,
-      itemUnits,
-      quantities,
-      unitPrices,
-      lineNotes,
-    ].some((rows) => rows.length !== expectedLength)
+    [catalogItemIds, itemNames, itemUnits, quantities, unitPrices, lineNotes].some(
+      (rows) => rows.length !== expectedLength,
+    )
   ) {
-    throw new Error(
-      "The invoice item list is incomplete. Refresh and try again.",
-    );
+    throw new Error("The invoice item list is incomplete. Refresh and try again.");
   }
 
   const lines: SupplierInvoiceLineInput[] = kinds.map((kind, index) => {
@@ -88,9 +81,7 @@ function draftFromFormData(formData: FormData): SupplierInvoiceDraftInput {
     installmentIds.length !== installmentDates.length ||
     installmentIds.length !== installmentAmounts.length
   ) {
-    throw new Error(
-      "The installment schedule is incomplete. Refresh and try again.",
-    );
+    throw new Error("The installment schedule is incomplete. Refresh and try again.");
   }
 
   return {
@@ -118,13 +109,9 @@ async function manualDraftFromFormData(
   const expectedLength = catalogItemIds.length;
   if (
     !expectedLength ||
-    [quantities, unitPrices, lineNotes].some(
-      (rows) => rows.length !== expectedLength,
-    )
+    [quantities, unitPrices, lineNotes].some((rows) => rows.length !== expectedLength)
   ) {
-    throw new Error(
-      "The invoice item list is incomplete. Refresh and try again.",
-    );
+    throw new Error("The invoice item list is incomplete. Refresh and try again.");
   }
 
   const catalogItems = await prisma.supplierCatalogItem.findMany({
@@ -155,9 +142,7 @@ async function manualDraftFromFormData(
           ? item.inventorySupply.name
           : null;
       if (!item || !itemName) {
-        throw new Error(
-          "An invoice item is no longer available from this supplier.",
-        );
+        throw new Error("An invoice item is no longer available from this supplier.");
       }
       return {
         kind: "catalog" as const,
@@ -172,10 +157,7 @@ async function manualDraftFromFormData(
   };
 }
 
-function refreshInvoicePages(
-  invoiceId: string,
-  purchaseOrderId?: string | null,
-) {
+function refreshInvoicePages(invoiceId: string, purchaseOrderId?: string | null) {
   revalidatePath("/admin/supplier-invoices");
   revalidatePath(`/admin/supplier-invoices/${invoiceId}`);
   revalidatePath(`/print/supplier-invoices/${invoiceId}`);
@@ -189,9 +171,7 @@ function refreshInvoicePages(
   }
 }
 
-export async function createManualSupplierInvoiceDraftAction(
-  formData: FormData,
-) {
+export async function createManualSupplierInvoiceDraftAction(formData: FormData) {
   const user = await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const supplierId = text(formData, "supplierId");
   if (!supplierId) throw new Error("Choose a valid supplier.");
@@ -200,25 +180,29 @@ export async function createManualSupplierInvoiceDraftAction(
     source: "MANUAL",
     createdByUserId: user.id,
     recurrence:
-      formData.get("recurrenceEnabled") === "on"
-        ? recurrenceFromFormData(formData)
-        : null,
+      formData.get("recurrenceEnabled") === "on" ? recurrenceFromFormData(formData) : null,
     draft: await manualDraftFromFormData(formData, supplierId),
   });
-  const posthog = getPostHogClient();
-  if (posthog) {
-    posthog.capture({
-      distinctId: user.id,
-      event: "supplier_invoice_draft_created",
-      properties: {
-        supplier_id: supplierId,
-        source: "MANUAL",
-        has_recurrence: formData.get("recurrenceEnabled") === "on",
-        staff_role: user.role,
-      },
-    });
-    await posthog.flush();
-  }
+  after(async () => {
+    try {
+      const posthog = getPostHogClient();
+      if (posthog) {
+        posthog.capture({
+          distinctId: user.id,
+          event: "supplier_invoice_draft_created",
+          properties: {
+            supplier_id: supplierId,
+            source: "MANUAL",
+            has_recurrence: formData.get("recurrenceEnabled") === "on",
+            staff_role: user.role,
+          },
+        });
+        await posthog.flush();
+      }
+    } catch (error) {
+      console.error("Failed to track supplier invoice draft:", error);
+    }
+  });
 
   refreshInvoicePages(invoice.id);
   return {
@@ -227,9 +211,7 @@ export async function createManualSupplierInvoiceDraftAction(
   };
 }
 
-export async function createSupplierInvoiceRecurrenceAction(
-  formData: FormData,
-) {
+export async function createSupplierInvoiceRecurrenceAction(formData: FormData) {
   const user = await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const invoiceId = text(formData, "invoiceId");
   await createSupplierInvoiceRecurrence({
@@ -241,9 +223,7 @@ export async function createSupplierInvoiceRecurrenceAction(
   return { message: "Recurring schedule created." };
 }
 
-export async function updateSupplierInvoiceRecurrenceAction(
-  formData: FormData,
-) {
+export async function updateSupplierInvoiceRecurrenceAction(formData: FormData) {
   await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const invoiceId = text(formData, "invoiceId");
   await updateSupplierInvoiceRecurrence({
@@ -265,9 +245,7 @@ export async function pauseSupplierInvoiceRecurrenceAction(formData: FormData) {
   return { message: "Recurring schedule paused." };
 }
 
-export async function resumeSupplierInvoiceRecurrenceAction(
-  formData: FormData,
-) {
+export async function resumeSupplierInvoiceRecurrenceAction(formData: FormData) {
   const user = await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const invoiceId = text(formData, "invoiceId");
   await resumeSupplierInvoiceRecurrence({
@@ -282,10 +260,7 @@ export async function resumeSupplierInvoiceRecurrenceAction(
 export async function saveSupplierInvoiceDraftAction(formData: FormData) {
   await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const invoiceId = text(formData, "invoiceId");
-  const invoice = await saveSupplierInvoiceDraft(
-    invoiceId,
-    draftFromFormData(formData),
-  );
+  const invoice = await saveSupplierInvoiceDraft(invoiceId, draftFromFormData(formData));
   refreshInvoicePages(invoiceId, invoice.purchaseOrderId);
   return { message: "Invoice draft saved." };
 }
@@ -293,11 +268,7 @@ export async function saveSupplierInvoiceDraftAction(formData: FormData) {
 export async function finalizeSupplierInvoiceAction(formData: FormData) {
   const user = await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const invoiceId = text(formData, "invoiceId");
-  const result = await finalizeSupplierInvoice(
-    invoiceId,
-    user.id,
-    draftFromFormData(formData),
-  );
+  const result = await finalizeSupplierInvoice(invoiceId, user.id, draftFromFormData(formData));
   refreshInvoicePages(invoiceId, result.purchaseOrderId);
   revalidatePath(`/admin/suppliers/${result.supplierId}`);
   return {
@@ -311,11 +282,7 @@ export async function finalizeSupplierInvoiceAction(formData: FormData) {
 export async function voidSupplierInvoiceDraftAction(formData: FormData) {
   const user = await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const invoiceId = text(formData, "invoiceId");
-  const result = await voidSupplierInvoiceDraft(
-    invoiceId,
-    user.id,
-    text(formData, "voidReason"),
-  );
+  const result = await voidSupplierInvoiceDraft(invoiceId, user.id, text(formData, "voidReason"));
   refreshInvoicePages(invoiceId, result.purchaseOrderId);
   return {
     message: result.purchaseOrderId

@@ -1,5 +1,7 @@
 "use client";
 
+import type { Dispatch, SetStateAction } from "react";
+
 import { FormEvent, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { OrderStatus, SalesAdjustmentType } from "@prisma/client";
@@ -50,9 +52,7 @@ export default function OrderAdjustmentForm({
     if (orderStatus === "PAID" && canApproveFinancial) types.push("REFUND");
     return types;
   }, [canApproveFinancial, canApproveOperational, orderStatus]);
-  const [type, setType] = useState<SalesAdjustmentType | "">(
-    availableTypes[0] ?? "",
-  );
+  const [type, setType] = useState<SalesAdjustmentType | "">(availableTypes[0] ?? "");
   const [orderItemId, setOrderItemId] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -95,8 +95,7 @@ export default function OrderAdjustmentForm({
       } catch (error) {
         toast({
           tone: "error",
-          description:
-            error instanceof Error ? error.message : "Adjustment failed.",
+          description: error instanceof Error ? error.message : "Adjustment failed.",
         });
       }
     });
@@ -107,8 +106,8 @@ export default function OrderAdjustmentForm({
       <Alert>
         <AlertTitle>No available adjustments</AlertTitle>
         <AlertDescription>
-          Open orders require operational approval. Paid orders require
-          financial approval for refunds. Cancelled orders cannot be adjusted.
+          Open orders require operational approval. Paid orders require financial approval for
+          refunds. Cancelled orders cannot be adjusted.
         </AlertDescription>
       </Alert>
     );
@@ -116,6 +115,72 @@ export default function OrderAdjustmentForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <AdjustmentTargetFields
+        type={type}
+        setType={setType}
+        setOrderItemId={setOrderItemId}
+        setAmount={setAmount}
+        orderTotal={orderTotal}
+        availableTypes={availableTypes}
+        isVoid={isVoid}
+        orderItemId={orderItemId}
+        chooseLine={chooseLine}
+        lines={lines}
+      />
+
+      <AdjustmentAmountField
+        selectedLine={selectedLine}
+        orderTotal={orderTotal}
+        isVoid={isVoid}
+        amount={amount}
+        setAmount={setAmount}
+      />
+
+      <div className="space-y-2">
+        <Label htmlFor="adjustment-reason">Reason</Label>
+        <Textarea
+          id="adjustment-reason"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          minLength={3}
+          maxLength={500}
+          placeholder="Explain why this adjustment is necessary"
+          required
+        />
+      </div>
+
+      <AdjustmentActionNotice isVoid={isVoid} type={type} />
+
+      <AdjustmentSubmitButton isVoid={isVoid} type={type} pending={pending} />
+    </form>
+  );
+}
+
+function AdjustmentTargetFields({
+  type,
+  setType,
+  setOrderItemId,
+  setAmount,
+  orderTotal,
+  availableTypes,
+  isVoid,
+  orderItemId,
+  chooseLine,
+  lines,
+}: {
+  type: "" | SalesAdjustmentType;
+  setType: Dispatch<SetStateAction<"" | SalesAdjustmentType>>;
+  setOrderItemId: Dispatch<SetStateAction<string>>;
+  setAmount: Dispatch<SetStateAction<string>>;
+  orderTotal: string;
+  availableTypes: SalesAdjustmentType[];
+  isVoid: boolean;
+  orderItemId: string;
+  chooseLine: (nextId: string) => void;
+  lines: OrderLine[];
+}) {
+  return (
+    <>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="adjustment-type">Adjustment</Label>
@@ -156,7 +221,25 @@ export default function OrderAdjustmentForm({
           </div>
         ) : null}
       </div>
+    </>
+  );
+}
 
+function AdjustmentAmountField({
+  selectedLine,
+  orderTotal,
+  isVoid,
+  amount,
+  setAmount,
+}: {
+  selectedLine: OrderLine | undefined;
+  orderTotal: string;
+  isVoid: boolean;
+  amount: string;
+  setAmount: Dispatch<SetStateAction<string>>;
+}) {
+  return (
+    <>
       <div className="space-y-2">
         <Label htmlFor="adjustment-amount">Amount</Label>
         <Input
@@ -170,29 +253,26 @@ export default function OrderAdjustmentForm({
           disabled={isVoid}
           required
         />
-        <p className="text-xs text-muted-foreground">
+        <p className="text-muted-foreground text-xs">
           Maximum: ${selectedLine?.lineTotal ?? orderTotal}
         </p>
       </div>
+    </>
+  );
+}
 
-      <div className="space-y-2">
-        <Label htmlFor="adjustment-reason">Reason</Label>
-        <Textarea
-          id="adjustment-reason"
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          minLength={3}
-          maxLength={500}
-          placeholder="Explain why this adjustment is necessary"
-          required
-        />
-      </div>
-
+function AdjustmentActionNotice({
+  isVoid,
+  type,
+}: {
+  isVoid: boolean;
+  type: "" | SalesAdjustmentType;
+}) {
+  return (
+    <>
       {isVoid || type === "REFUND" ? (
         <Alert variant="destructive">
-          <AlertTitle>
-            {isVoid ? "This cancels the complete order" : "Financial action"}
-          </AlertTitle>
+          <AlertTitle>{isVoid ? "This cancels the complete order" : "Financial action"}</AlertTitle>
           <AlertDescription>
             {isVoid
               ? "The order will close as cancelled and cannot receive payment."
@@ -200,16 +280,28 @@ export default function OrderAdjustmentForm({
           </AlertDescription>
         </Alert>
       ) : null}
+    </>
+  );
+}
 
+function AdjustmentSubmitButton({
+  isVoid,
+  type,
+  pending,
+}: {
+  isVoid: boolean;
+  type: "" | SalesAdjustmentType;
+  pending: boolean;
+}) {
+  return (
+    <>
       <Button
         type="submit"
         variant={isVoid || type === "REFUND" ? "destructive" : "default"}
         disabled={pending}
       >
-        {pending
-          ? "Saving..."
-          : `Record ${type ? labels[type].toLowerCase() : "adjustment"}`}
+        {pending ? "Saving..." : `Record ${type ? labels[type].toLowerCase() : "adjustment"}`}
       </Button>
-    </form>
+    </>
   );
 }

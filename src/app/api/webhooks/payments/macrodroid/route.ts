@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   isExpectedMacrodroidSender,
-  isMacrodroidAuthorized,
+  verifyMacrodroidWebhookAuth,
 } from "@/lib/payments/macrodroid-auth";
 import { ingestMobileMoneyReceipt } from "@/lib/payments/mobile-money-receipts";
 import { autoMatchCustomerReceipt } from "@/lib/payments/customer-checkout";
@@ -10,13 +10,12 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  if (!isMacrodroidAuthorized(request)) {
+  if (!verifyMacrodroidWebhookAuth(request)) {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
   try {
-    const contentType =
-      request.headers.get("content-type")?.toLowerCase() ?? "";
+    const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
     let sender = request.headers.get("x-sms-sender")?.trim() ?? "";
     let rawMessage = "";
     let receivedAt: Date | undefined;
@@ -34,10 +33,7 @@ export async function POST(request: Request) {
     }
 
     if (!isExpectedMacrodroidSender(sender)) {
-      return NextResponse.json(
-        { error: "The SMS sender is not allowed." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "The SMS sender is not allowed." }, { status: 400 });
     }
     if (!rawMessage.trim() || rawMessage.length > 4096) {
       return NextResponse.json(
@@ -56,11 +52,7 @@ export async function POST(request: Request) {
     } catch (matchError) {
       console.error("Customer payment reconciliation failed:", matchError);
     }
-    const status = result.duplicate
-      ? 200
-      : result.receipt.status === "NEEDS_REVIEW"
-        ? 202
-        : 201;
+    const status = result.duplicate ? 200 : result.receipt.status === "NEEDS_REVIEW" ? 202 : 201;
 
     return NextResponse.json(
       {
@@ -73,9 +65,6 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     console.error("MacroDroid payment receipt error:", error);
-    return NextResponse.json(
-      { error: "Payment receipt could not be stored." },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Payment receipt could not be stored." }, { status: 500 });
   }
 }

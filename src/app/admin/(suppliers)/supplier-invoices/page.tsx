@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   ClearFiltersLink,
@@ -7,7 +8,6 @@ import {
   MetricCard,
   Table,
   TableCell,
-  TableHead,
   ToneBadge,
 } from "@/components/admin/shared";
 import AutoSubmitSelect from "@/components/AutoSubmitSelect";
@@ -90,8 +90,7 @@ export default async function SupplierInvoicesPage({
     displayStatus: getSupplierInvoiceDisplayStatus(invoice, now),
   }));
   const countStatus = (displayStatus: SupplierInvoiceDisplayStatus) =>
-    invoiceRows.filter((invoice) => invoice.displayStatus === displayStatus)
-      .length;
+    invoiceRows.filter((invoice) => invoice.displayStatus === displayStatus).length;
   const outstandingBalance = invoiceRows.reduce((sum, invoice) => {
     if (
       !invoice.bill ||
@@ -99,9 +98,7 @@ export default async function SupplierInvoicesPage({
     ) {
       return sum;
     }
-    return (
-      sum + Number(invoice.bill.totalAmount) - Number(invoice.bill.paidAmount)
-    );
+    return sum + Number(invoice.bill.totalAmount) - Number(invoice.bill.paidAmount);
   }, 0);
 
   return (
@@ -125,7 +122,7 @@ export default async function SupplierInvoicesPage({
     >
       <form
         method="get"
-        className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center"
+        className="bg-card grid gap-3 rounded-xl border p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center"
       >
         <AutoSubmitSelect
           name="supplier"
@@ -162,31 +159,25 @@ export default async function SupplierInvoicesPage({
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <MetricCard label="Draft invoices" value={countStatus("DRAFT")} />
         <MetricCard label="Pending invoices" value={countStatus("PENDING")} />
-        <MetricCard
-          label="Partially paid"
-          value={countStatus("PARTIALLY_PAID")}
-        />
+        <MetricCard label="Partially paid" value={countStatus("PARTIALLY_PAID")} />
         <MetricCard label="Overdue invoices" value={countStatus("OVERDUE")} />
         <MetricCard label="Paid invoices" value={countStatus("PAID")} />
-        <MetricCard
-          label="Outstanding balance"
-          value={formatMoney(outstandingBalance)}
-        />
+        <MetricCard label="Outstanding balance" value={formatMoney(outstandingBalance)} />
       </section>
 
       <DataTableCard>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>Invoice</TableHead>
-              <TableHead>Supplier</TableHead>
-              <TableHead>Purchase order</TableHead>
-              <TableHead>Invoice / due date</TableHead>
-              <TableHead>Items</TableHead>
-              <TableHead>Total</TableHead>
-              <TableHead>Status</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={[
+              "Invoice",
+              "Supplier",
+              "Purchase order",
+              "Invoice / due date",
+              "Items",
+              "Total",
+              "Status",
+            ]}
+          />
           <tbody>
             {invoiceRows.length ? (
               invoiceRows.map((invoice) => (
@@ -195,22 +186,20 @@ export default async function SupplierInvoicesPage({
                     <Link
                       prefetch={false}
                       href={`/admin/supplier-invoices/${invoice.id}`}
-                      className="font-semibold text-primary hover:underline"
+                      className="text-primary font-semibold hover:underline"
                     >
                       {formatSupplierInvoiceNumber(invoice.invoiceNumber)}
                     </Link>
                     {invoice.supplierReference ? (
-                      <div className="text-xs text-muted-foreground">
+                      <div className="text-muted-foreground text-xs">
                         Supplier ref: {invoice.supplierReference}
                       </div>
                     ) : null}
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-muted-foreground text-xs">
                       {SUPPLIER_INVOICE_SOURCE_LABELS[invoice.source]}
                     </div>
                   </TableCell>
-                  <TableCell className="font-medium">
-                    {invoice.supplier.name}
-                  </TableCell>
+                  <TableCell className="font-medium">{invoice.supplier.name}</TableCell>
                   <TableCell>
                     {invoice.purchaseOrder ? (
                       `PO #${invoice.purchaseOrder.orderNumber}`
@@ -230,18 +219,15 @@ export default async function SupplierInvoicesPage({
                   </TableCell>
                   <TableCell>
                     <div>{DATE_FORMATTER.format(invoice.invoiceDate)}</div>
-                    <div className="text-xs text-muted-foreground">
-                      Due{" "}
-                      {DATE_FORMATTER.format(
-                        invoice.bill?.dueDate ?? invoice.dueDate,
-                      )}
+                    <div className="text-muted-foreground text-xs">
+                      Due {DATE_FORMATTER.format(invoice.bill?.dueDate ?? invoice.dueDate)}
                     </div>
                   </TableCell>
                   <TableCell>{invoice._count.items}</TableCell>
                   <TableCell className="font-semibold tabular-nums">
                     {formatMoney(Number(invoice.totalAmount))}
                     {invoice.bill ? (
-                      <div className="text-xs text-muted-foreground">
+                      <div className="text-muted-foreground text-xs">
                         {invoice.displayStatus === "PAID"
                           ? "Paid in full"
                           : `${formatMoney(Number(invoice.bill.totalAmount) - Number(invoice.bill.paidAmount))} remaining`}
@@ -249,27 +235,15 @@ export default async function SupplierInvoicesPage({
                     ) : null}
                   </TableCell>
                   <TableCell>
-                    <ToneBadge
-                      tone={
-                        SUPPLIER_INVOICE_DISPLAY_STATUS_TONES[
-                          invoice.displayStatus
-                        ]
-                      }
-                    >
-                      {
-                        SUPPLIER_INVOICE_DISPLAY_STATUS_LABELS[
-                          invoice.displayStatus
-                        ]
-                      }
+                    <ToneBadge tone={SUPPLIER_INVOICE_DISPLAY_STATUS_TONES[invoice.displayStatus]}>
+                      {SUPPLIER_INVOICE_DISPLAY_STATUS_LABELS[invoice.displayStatus]}
                     </ToneBadge>
                   </TableCell>
                 </tr>
               ))
             ) : (
               <tr>
-                <TableCell colSpan={7}>
-                  No supplier invoices match these filters.
-                </TableCell>
+                <TableCell colSpan={7}>No supplier invoices match these filters.</TableCell>
               </tr>
             )}
           </tbody>

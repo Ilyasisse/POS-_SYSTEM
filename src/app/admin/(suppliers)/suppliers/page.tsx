@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   Card,
@@ -7,7 +8,6 @@ import {
   StatusBadge,
   Table,
   TableCell,
-  TableHead,
 } from "@/components/admin/shared";
 import { Input } from "@/components/ui/input";
 import { prisma } from "@/lib/prisma";
@@ -31,9 +31,7 @@ function Fields({
     isActive: boolean;
   };
 }) {
-  const activeInputId = supplier
-    ? `supplier-${supplier.id}-active`
-    : "new-supplier-active";
+  const activeInputId = supplier ? `supplier-${supplier.id}-active` : "new-supplier-active";
 
   return (
     <>
@@ -79,7 +77,7 @@ function Fields({
       <Input type="hidden" name="isActive" value="false" />
       <label
         htmlFor={activeInputId}
-        className="flex items-center gap-2 text-md font-semibold text-foreground"
+        className="text-md text-foreground flex items-center gap-2 font-semibold"
       >
         <Input
           id={activeInputId}
@@ -119,12 +117,9 @@ export default async function SuppliersPage() {
     >
       <Card className="p-5">
         <h2 className="font-black">Add supplier</h2>
-        <form
-          action={createSupplier}
-          className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4"
-        >
+        <form action={createSupplier} className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <Fields />
-          <Button className="h-10 rounded-lg bg-primary px-4 text-sm font-bold text-primary-foreground">
+          <Button className="bg-primary text-primary-foreground h-10 rounded-lg px-4 text-sm font-bold">
             Create supplier
           </Button>
         </form>
@@ -132,23 +127,13 @@ export default async function SuppliersPage() {
 
       <DataTableCard>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>Supplier</TableHead>
-              <TableHead>Contact</TableHead>
-              <TableHead>Invoices</TableHead>
-              <TableHead>Purchase orders</TableHead>
-              <TableHead>Catalog</TableHead>
-              <TableHead>Edit</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={["Supplier", "Contact", "Invoices", "Purchase orders", "Catalog", "Edit"]}
+          />
           <tbody>
             {suppliers.length ? (
               suppliers.map((supplier) => (
-                <tr
-                  key={supplier.id}
-                  className="border-t border-border align-top"
-                >
+                <tr key={supplier.id} className="border-border border-t align-top">
                   <TableCell>
                     <div className="font-black">{supplier.name}</div>
                     <div className="mt-1">
@@ -157,20 +142,13 @@ export default async function SuppliersPage() {
                   </TableCell>
                   <TableCell>
                     <div>{supplier.contactName || "No contact name"}</div>
-                    <div className="text-xs text-muted-foreground">
+                    <div className="text-muted-foreground text-xs">
                       {supplier.phone || supplier.email || "No contact details"}
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div className="font-semibold">
-                      {supplier._count.invoices} invoices
-                    </div>
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="mt-2"
-                    >
+                    <div className="font-semibold">{supplier._count.invoices} invoices</div>
+                    <Button asChild variant="outline" size="sm" className="mt-2">
                       <Link
                         prefetch={false}
                         href={`/admin/supplier-invoices?supplier=${supplier.id}`}
@@ -180,15 +158,8 @@ export default async function SuppliersPage() {
                     </Button>
                   </TableCell>
                   <TableCell>
-                    <div className="font-semibold">
-                      {supplier._count.purchaseOrders} orders
-                    </div>
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="mt-2"
-                    >
+                    <div className="font-semibold">{supplier._count.purchaseOrders} orders</div>
+                    <Button asChild variant="outline" size="sm" className="mt-2">
                       <Link
                         prefetch={false}
                         href={`/admin/supplier-purchase-orders?supplier=${supplier.id}`}
@@ -198,19 +169,9 @@ export default async function SuppliersPage() {
                     </Button>
                   </TableCell>
                   <TableCell>
-                    <div className="font-semibold">
-                      {supplier._count.catalogItems} items
-                    </div>
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="mt-2"
-                    >
-                      <Link
-                        prefetch={false}
-                        href={`/admin/suppliers/${supplier.id}`}
-                      >
+                    <div className="font-semibold">{supplier._count.catalogItems} items</div>
+                    <Button asChild variant="outline" size="sm" className="mt-2">
+                      <Link prefetch={false} href={`/admin/suppliers/${supplier.id}`}>
                         Manage catalog
                       </Link>
                     </Button>
