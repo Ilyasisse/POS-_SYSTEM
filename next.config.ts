@@ -16,6 +16,7 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      { source: "/cashier/:path*", destination: "/cashiers/:path*", permanent: false },
       {
         source: "/admin/dashboard",
         destination: "/admin",

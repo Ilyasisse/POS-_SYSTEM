@@ -91,9 +91,7 @@ async function findSupplierInvoice(id: string) {
   });
 }
 
-type SupplierInvoiceDetail = NonNullable<
-  Awaited<ReturnType<typeof findSupplierInvoice>>
->;
+type SupplierInvoiceDetail = NonNullable<Awaited<ReturnType<typeof findSupplierInvoice>>>;
 type InvoicePaymentRecord = NonNullable<
   SupplierInvoiceDetail["bill"]
 >["allocations"][number]["supplierPayment"];
@@ -118,37 +116,33 @@ function InvoiceSummaryCards({
   return (
     <section className="grid gap-4 md:grid-cols-4">
       <Card className="gap-2 p-5">
-        <span className="text-sm text-muted-foreground">Status</span>
+        <span className="text-muted-foreground text-sm">Status</span>
         <div>
-          <ToneBadge
-            tone={SUPPLIER_INVOICE_DISPLAY_STATUS_TONES[displayStatus]}
-          >
+          <ToneBadge tone={SUPPLIER_INVOICE_DISPLAY_STATUS_TONES[displayStatus]}>
             {SUPPLIER_INVOICE_DISPLAY_STATUS_LABELS[displayStatus]}
           </ToneBadge>
         </div>
       </Card>
       <Card className="gap-1 p-5">
-        <span className="text-sm text-muted-foreground">Supplier</span>
+        <span className="text-muted-foreground text-sm">Supplier</span>
         <strong>{invoice.supplier.name}</strong>
-        <span className="text-xs text-muted-foreground">
-          {invoice.supplier.phone ||
-            invoice.supplier.email ||
-            "No contact recorded"}
+        <span className="text-muted-foreground text-xs">
+          {invoice.supplier.phone || invoice.supplier.email || "No contact recorded"}
         </span>
       </Card>
       <Card className="gap-1 p-5">
-        <span className="text-sm text-muted-foreground">Invoice date</span>
+        <span className="text-muted-foreground text-sm">Invoice date</span>
         <strong>{DATE_FORMATTER.format(invoice.invoiceDate)}</strong>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-muted-foreground text-xs">
           Due {DATE_FORMATTER.format(effectiveDueDate)}
         </span>
       </Card>
       <Card className="gap-1 p-5">
-        <span className="text-sm text-muted-foreground">Invoice total</span>
+        <span className="text-muted-foreground text-sm">Invoice total</span>
         <strong className="text-2xl tabular-nums">
           {formatMoney(Number(invoice.totalAmount))}
         </strong>
-        <span className="text-xs text-muted-foreground">
+        <span className="text-muted-foreground text-xs">
           {invoice.bill
             ? displayStatus === "PAID"
               ? "Paid in full"
@@ -169,7 +163,7 @@ function InvoicePaymentsCard({ payments }: { payments: InvoicePaymentRow[] }) {
     <Card className="gap-3 p-5">
       <div>
         <h2 className="font-semibold">Payments</h2>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-muted-foreground text-sm">
           Recorded payments for this supplier invoice.
         </p>
       </div>
@@ -184,12 +178,11 @@ function InvoicePaymentsCard({ payments }: { payments: InvoicePaymentRow[] }) {
                 {formatMoney(Number(payment.amount))}
               </div>
               <div className="text-muted-foreground">
-                {payment.paymentMethod || "Unspecified method"} ·{" "}
-                {payment.recordedBy.fullName} ·{" "}
+                {payment.paymentMethod || "Unspecified method"} · {payment.recordedBy.fullName} ·{" "}
                 {payment.paidAt.toLocaleString()}
               </div>
               {payment.dailyCashBusinessDate ? (
-                <div className="text-xs text-muted-foreground">
+                <div className="text-muted-foreground text-xs">
                   Daily Cash {payment.dailyCashBusinessDate}
                 </div>
               ) : null}
@@ -206,11 +199,7 @@ function InvoicePaymentsCard({ payments }: { payments: InvoicePaymentRow[] }) {
   );
 }
 
-function InvoiceInstallmentSchedule({
-  invoice,
-}: {
-  invoice: SupplierInvoiceDetail;
-}) {
+function InvoiceInstallmentSchedule({ invoice }: { invoice: SupplierInvoiceDetail }) {
   if (!invoice.installments.length) return null;
 
   return (
@@ -218,13 +207,10 @@ function InvoiceInstallmentSchedule({
       <h2 className="font-semibold">Installment schedule</h2>
       <div className="grid gap-2 md:grid-cols-3">
         {invoice.installments.map((installment) => {
-          const remaining =
-            Number(installment.amount) - Number(installment.paidAmount);
+          const remaining = Number(installment.amount) - Number(installment.paidAmount);
           return (
             <div key={installment.id} className="rounded-lg border p-3 text-sm">
-              <div className="font-semibold">
-                {DATE_FORMATTER.format(installment.dueDate)}
-              </div>
+              <div className="font-semibold">{DATE_FORMATTER.format(installment.dueDate)}</div>
               <div>{formatMoney(Number(installment.amount))}</div>
               <div className="text-muted-foreground">
                 {formatMoney(remaining)} remaining · {installment.status}
@@ -270,37 +256,7 @@ function InvoiceAuditCard({ invoice }: { invoice: SupplierInvoiceDetail }) {
           {invoice.voidReason ? ` Reason: ${invoice.voidReason}` : ""}
         </p>
       ) : null}
-      {invoice.source === "LEGACY_UPLOAD" ? (
-        <>
-          <p>
-            Converted from the former supplier delivery workflow with its
-            original record ID and receipt reference.
-          </p>
-          {invoice.legacyDeliveryDate ? (
-            <p>
-              Original delivery timestamp:{" "}
-              {invoice.legacyDeliveryDate.toLocaleString()}.
-            </p>
-          ) : null}
-          {invoice.legacyInventoryUpdatedAt ? (
-            <p>
-              Historical inventory update:{" "}
-              {invoice.legacyInventoryUpdatedAt.toLocaleString()}. This is audit
-              history only; invoices no longer update inventory.
-            </p>
-          ) : null}
-          {invoice.legacySubtotalAmount !== null ||
-          invoice.legacyTaxAmount !== null ||
-          invoice.legacyDiscountAmount !== null ? (
-            <p>
-              Legacy breakdown: subtotal{" "}
-              {formatMoney(Number(invoice.legacySubtotalAmount || 0))}, tax{" "}
-              {formatMoney(Number(invoice.legacyTaxAmount || 0))}, discount{" "}
-              {formatMoney(Number(invoice.legacyDiscountAmount || 0))}.
-            </p>
-          ) : null}
-        </>
-      ) : null}
+      <LegacyInvoiceAuditDetails invoice={invoice} />
       {invoice.bill ? (
         <Button asChild variant="outline" className="mt-2 w-fit">
           <Link
@@ -325,7 +281,7 @@ function ReceiptReferenceCard({ receiptUrl }: { receiptUrl: string | null }) {
         href={receiptUrl}
         target="_blank"
         rel="noreferrer"
-        className="text-sm font-semibold text-primary hover:underline"
+        className="text-primary text-sm font-semibold hover:underline"
       >
         Open receipt image
       </a>
@@ -333,25 +289,18 @@ function ReceiptReferenceCard({ receiptUrl }: { receiptUrl: string | null }) {
   );
 }
 
-function RecurringDraftSourceCard({
-  invoice,
-}: {
-  invoice: SupplierInvoiceDetail;
-}) {
+function RecurringDraftSourceCard({ invoice }: { invoice: SupplierInvoiceDetail }) {
   if (!invoice.generatedByRecurrence) return null;
 
   const sourceInvoice = invoice.generatedByRecurrence.sourceInvoice;
   return (
     <Card className="gap-2 p-5">
       <h2 className="font-semibold">Recurring draft</h2>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-muted-foreground text-sm">
         This draft was generated from a recurring supplier invoice template.
       </p>
       <Button asChild variant="outline" className="w-fit">
-        <Link
-          prefetch={false}
-          href={`/admin/supplier-invoices/${sourceInvoice.id}`}
-        >
+        <Link prefetch={false} href={`/admin/supplier-invoices/${sourceInvoice.id}`}>
           Open source invoice
           {` ${formatSupplierInvoiceNumber(sourceInvoice.invoiceNumber)}`}
         </Link>
@@ -367,13 +316,66 @@ export default async function SupplierInvoiceDetailPage({
   params: Promise<{ id: string }>;
   searchParams?: Promise<{ invoiceStatus?: string }>;
 }) {
+  const view = await loadSupplierInvoiceDetailPageData({ params, searchParams });
+  if (!view) return null;
+  const {
+    formattedInvoiceNumber,
+    invoice,
+    query,
+    displayStatus,
+    effectiveDueDate,
+    remainingBalance,
+    billPayments,
+    receiptUrl,
+    catalogItems,
+  } = view;
+  return (
+    <AdminPage
+      title={`Supplier invoice ${formattedInvoiceNumber}`}
+      description={`${invoice.supplier.name} · ${SUPPLIER_INVOICE_SOURCE_LABELS[invoice.source]}`}
+      action={<InvoicePageActions invoice={invoice} />}
+    >
+      <InvoiceActionNotices query={query} />
+
+      <InvoiceSummaryCards
+        invoice={invoice}
+        displayStatus={displayStatus}
+        effectiveDueDate={effectiveDueDate}
+        remainingBalance={remainingBalance}
+      />
+      <InvoicePaymentsCard payments={billPayments} />
+      <InvoiceInstallmentSchedule invoice={invoice} />
+      <InvoiceAuditCard invoice={invoice} />
+      <ReceiptReferenceCard receiptUrl={receiptUrl} />
+      <RecurringDraftSourceCard invoice={invoice} />
+
+      <InvoiceRecurrenceSection invoice={invoice} />
+
+      <InvoiceDraftEditor
+        invoice={invoice}
+        formattedInvoiceNumber={formattedInvoiceNumber}
+        catalogItems={catalogItems}
+      />
+    </AdminPage>
+  );
+}
+
+type SupplierInvoiceDetailPageViewData = NonNullable<
+  Awaited<ReturnType<typeof loadSupplierInvoiceDetailPageData>>
+>;
+
+async function loadSupplierInvoiceDetailPageData({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ invoiceStatus?: string }>;
+}) {
   const currentUser = await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const invoice = await findSupplierInvoice(id);
   if (!invoice) notFound();
-  const formattedInvoiceNumber = formatSupplierInvoiceNumber(
-    invoice.invoiceNumber,
-  );
+  const formattedInvoiceNumber = formatSupplierInvoiceNumber(invoice.invoiceNumber);
   const displayStatus = getSupplierInvoiceDisplayStatus(invoice);
   const effectiveDueDate = invoice.bill?.dueDate ?? invoice.dueDate;
   const remainingBalance = invoice.bill
@@ -391,9 +393,7 @@ export default async function SupplierInvoiceDetailPage({
           return grouped;
         }
         const dailyCashBusinessDate = payment.dailyCashPayment
-          ? formatBusinessDateKey(
-              payment.dailyCashPayment.dailyCashDay.businessDate,
-            )
+          ? formatBusinessDateKey(payment.dailyCashPayment.dailyCashDay.businessDate)
           : null;
         grouped.set(payment.id, {
           ...payment,
@@ -408,10 +408,7 @@ export default async function SupplierInvoiceDetailPage({
             dailyCashLocked: dailyCashBusinessDate
               ? isDailyCashLocked(dailyCashBusinessDate)
               : false,
-            canManageDailyCash: hasPermission(
-              currentUser,
-              PERMISSIONS.DAILY_CASH_MANAGE,
-            ),
+            canManageDailyCash: hasPermission(currentUser, PERMISSIONS.DAILY_CASH_MANAGE),
           }),
         });
         return grouped;
@@ -433,35 +430,55 @@ export default async function SupplierInvoiceDetailPage({
       : Promise.resolve(null),
   ]);
 
+  return {
+    formattedInvoiceNumber,
+    invoice,
+    query,
+    displayStatus,
+    effectiveDueDate,
+    remainingBalance,
+    billPayments,
+    receiptUrl,
+    catalogItems,
+  };
+}
+
+function LegacyInvoiceAuditDetails({ invoice }: { invoice: SupplierInvoiceDetail }) {
   return (
-    <AdminPage
-      title={`Supplier invoice ${formattedInvoiceNumber}`}
-      description={`${invoice.supplier.name} · ${SUPPLIER_INVOICE_SOURCE_LABELS[invoice.source]}`}
-      action={
+    <>
+      {invoice.source === "LEGACY_UPLOAD" ? (
         <>
-          <Button asChild>
-            <Link
-              prefetch={false}
-              href={`/print/supplier-invoices/${invoice.id}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Printable view
-            </Link>
-          </Button>
-          {invoice.purchaseOrder ? (
-            <Button asChild variant="outline">
-              <Link
-                prefetch={false}
-                href={`/admin/supplier-purchase-orders/${invoice.purchaseOrder.id}`}
-              >
-                Open purchase order
-              </Link>
-            </Button>
+          <p>
+            Converted from the former supplier delivery workflow with its original record ID and
+            receipt reference.
+          </p>
+          {invoice.legacyDeliveryDate ? (
+            <p>Original delivery timestamp: {invoice.legacyDeliveryDate.toLocaleString()}.</p>
+          ) : null}
+          {invoice.legacyInventoryUpdatedAt ? (
+            <p>
+              Historical inventory update: {invoice.legacyInventoryUpdatedAt.toLocaleString()}. This
+              is audit history only; invoices no longer update inventory.
+            </p>
+          ) : null}
+          {invoice.legacySubtotalAmount !== null ||
+          invoice.legacyTaxAmount !== null ||
+          invoice.legacyDiscountAmount !== null ? (
+            <p>
+              Legacy breakdown: subtotal {formatMoney(Number(invoice.legacySubtotalAmount || 0))},
+              tax {formatMoney(Number(invoice.legacyTaxAmount || 0))}, discount{" "}
+              {formatMoney(Number(invoice.legacyDiscountAmount || 0))}.
+            </p>
           ) : null}
         </>
-      }
-    >
+      ) : null}
+    </>
+  );
+}
+
+function InvoiceActionNotices({ query }: Pick<SupplierInvoiceDetailPageViewData, "query">) {
+  return (
+    <>
       {query?.invoiceStatus === "approved" ? (
         <ToastOnMount
           tone="success"
@@ -483,19 +500,13 @@ export default async function SupplierInvoiceDetailPage({
           description="The invoice draft was voided."
         />
       ) : null}
+    </>
+  );
+}
 
-      <InvoiceSummaryCards
-        invoice={invoice}
-        displayStatus={displayStatus}
-        effectiveDueDate={effectiveDueDate}
-        remainingBalance={remainingBalance}
-      />
-      <InvoicePaymentsCard payments={billPayments} />
-      <InvoiceInstallmentSchedule invoice={invoice} />
-      <InvoiceAuditCard invoice={invoice} />
-      <ReceiptReferenceCard receiptUrl={receiptUrl} />
-      <RecurringDraftSourceCard invoice={invoice} />
-
+function InvoiceRecurrenceSection({ invoice }: Pick<SupplierInvoiceDetailPageViewData, "invoice">) {
+  return (
+    <>
       <RecurringInvoiceCard
         invoiceId={invoice.id}
         eligible={
@@ -512,30 +523,32 @@ export default async function SupplierInvoiceDetailPage({
                 id: invoice.templateRecurrence.id,
                 interval: invoice.templateRecurrence.interval,
                 unit: invoice.templateRecurrence.unit,
-                nextRunDate: invoice.templateRecurrence.nextRunDate
-                  .toISOString()
-                  .slice(0, 10),
+                nextRunDate: invoice.templateRecurrence.nextRunDate.toISOString().slice(0, 10),
                 isActive: invoice.templateRecurrence.isActive,
                 lastGeneratedAtLabel: invoice.templateRecurrence.lastGeneratedAt
-                  ? DATE_TIME_FORMATTER.format(
-                      invoice.templateRecurrence.lastGeneratedAt,
-                    )
+                  ? DATE_TIME_FORMATTER.format(invoice.templateRecurrence.lastGeneratedAt)
                   : null,
                 lastError: invoice.templateRecurrence.lastError,
                 lastErrorAtLabel: invoice.templateRecurrence.lastErrorAt
-                  ? DATE_TIME_FORMATTER.format(
-                      invoice.templateRecurrence.lastErrorAt,
-                    )
+                  ? DATE_TIME_FORMATTER.format(invoice.templateRecurrence.lastErrorAt)
                   : null,
-                pausedAt:
-                  invoice.templateRecurrence.pausedAt?.toISOString() ?? null,
-                generatedCount:
-                  invoice.templateRecurrence._count.generatedInvoices,
+                pausedAt: invoice.templateRecurrence.pausedAt?.toISOString() ?? null,
+                generatedCount: invoice.templateRecurrence._count.generatedInvoices,
               }
             : null
         }
       />
+    </>
+  );
+}
 
+function InvoiceDraftEditor({
+  invoice,
+  formattedInvoiceNumber,
+  catalogItems,
+}: Pick<SupplierInvoiceDetailPageViewData, "invoice" | "formattedInvoiceNumber" | "catalogItems">) {
+  return (
+    <>
       <SupplierInvoiceEditor
         key={`${invoice.id}:${invoice.updatedAt.toISOString()}`}
         hasPurchaseOrder={Boolean(invoice.purchaseOrder)}
@@ -566,17 +579,40 @@ export default async function SupplierInvoiceDetailPage({
         }}
         catalog={catalogItems.map((item) => ({
           id: item.id,
-          itemName:
-            item.product?.name ||
-            item.inventorySupply?.name ||
-            "Unavailable item",
+          itemName: item.product?.name || item.inventorySupply?.name || "Unavailable item",
           itemUnit: item.unit,
           unitPrice: item.unitPrice.toString(),
           isActive:
-            item.isActive &&
-            Boolean(item.product?.isActive || item.inventorySupply?.isActive),
+            item.isActive && Boolean(item.product?.isActive || item.inventorySupply?.isActive),
         }))}
       />
-    </AdminPage>
+    </>
+  );
+}
+
+function InvoicePageActions({ invoice }: Pick<SupplierInvoiceDetailPageViewData, "invoice">) {
+  return (
+    <>
+      <Button asChild>
+        <Link
+          prefetch={false}
+          href={`/print/supplier-invoices/${invoice.id}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Printable view
+        </Link>
+      </Button>
+      {invoice.purchaseOrder ? (
+        <Button asChild variant="outline">
+          <Link
+            prefetch={false}
+            href={`/admin/supplier-purchase-orders/${invoice.purchaseOrder.id}`}
+          >
+            Open purchase order
+          </Link>
+        </Button>
+      ) : null}
+    </>
   );
 }

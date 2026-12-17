@@ -609,6 +609,10 @@ model Order {
   tableCheckId       String?
   tableCheckRound    Int?
   cashierId          String?
+  isCashierV1        Boolean             @default(false)
+  v1SubmissionKey    String?             @unique
+  v1SubmissionHash   String?
+  assignedV1Receipt  MobileMoneyReceipt? @relation("V1ReceiptOrder")
   waiterId           String?
   customerId         String?
   notes              String?
@@ -633,6 +637,7 @@ model Order {
   @@index([status])
   @@index([createdAt])
   @@index([cashierId, createdAt])
+  @@index([isCashierV1, cashierId, status, createdAt])
   @@index([waiterId, createdAt])
   @@index([tableId, createdAt])
   @@index([tableCheckId, createdAt])
@@ -1089,6 +1094,8 @@ model MobileMoneyReceipt {
   parseError               String?
   receivedAt               DateTime                 @default(now())
   assignedPaymentRequestId String?
+  assignedOrderId          String?                  @unique
+  assignedOrder            Order?                   @relation("V1ReceiptOrder", fields: [assignedOrderId], references: [id], onDelete: Restrict)
   assignedByUserId         String?
   assignedByName           String?
   assignedAt               DateTime?

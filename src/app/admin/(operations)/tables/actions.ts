@@ -27,8 +27,8 @@ export async function createActiveTableFromAdmin(formData: FormData) {
     });
 
     revalidatePath("/admin/tables");
-    revalidatePath("/cashier");
-    revalidatePath("/cashier/order");
+    revalidatePath("/cashiers");
+    revalidatePath("/cashiers/order");
     revalidatePath("/manager");
   } catch (error) {
     console.error("Failed to create table:", error);

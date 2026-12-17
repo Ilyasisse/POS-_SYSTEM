@@ -123,6 +123,7 @@ const navigationGroups: readonly {
       "manager-home",
       "manager-waiter-orders",
       "cashier-home",
+      "cashier-v2",
       "cashier-order",
       "cashier-waiter-orders",
       "customer-checkouts",
@@ -167,34 +168,36 @@ const staffNavigationItems: readonly StaffNavigationItem[] = [
     href: "/manager/waiter-orders",
     label: "Manager orders",
     icon: ReceiptText,
-    requiredPermissions: [
-      PERMISSIONS.DASHBOARD_VIEW,
-      PERMISSIONS.ORDER_MANAGE,
-    ] as const,
+    requiredPermissions: [PERMISSIONS.DASHBOARD_VIEW, PERMISSIONS.ORDER_MANAGE] as const,
     section: "operations",
   },
   {
     key: "cashier-home",
-    href: "/cashier",
-    label: "Cashier",
+    href: "/cashiers/v1",
+    label: "Cashier V1",
+    icon: Shirt,
+    requiredPermissions: [PERMISSIONS.ORDER_MANAGE] as const,
+    section: "operations",
+  },
+  {
+    key: "cashier-v2",
+    href: "/cashiers",
+    label: "Cashier V2 · Tables",
     icon: Shirt,
     requiredPermissions: [PERMISSIONS.ORDER_MANAGE] as const,
     section: "operations",
   },
   {
     key: "cashier-order",
-    href: "/cashier/order",
+    href: "/cashiers/v1/order",
     label: "New order",
     icon: ClipboardList,
-    requiredPermissions: [
-      PERMISSIONS.ORDER_MANAGE,
-      PERMISSIONS.ORDER_CREATE,
-    ] as const,
+    requiredPermissions: [PERMISSIONS.ORDER_MANAGE, PERMISSIONS.ORDER_CREATE] as const,
     section: "operations",
   },
   {
     key: "cashier-waiter-orders",
-    href: "/cashier/waiter-orders",
+    href: "/cashiers/waiter-orders",
     label: "Cashier waiter orders",
     icon: ReceiptText,
     requiredPermissions: [PERMISSIONS.ORDER_MANAGE] as const,
@@ -202,7 +205,7 @@ const staffNavigationItems: readonly StaffNavigationItem[] = [
   },
   {
     key: "customer-checkouts",
-    href: "/cashier/customer-checkouts",
+    href: "/cashiers/customer-checkouts",
     label: "Customer payments",
     icon: ReceiptText,
     requiredPermissions: [PERMISSIONS.PAYMENT_TAKE],
@@ -281,11 +284,7 @@ export function getVisibleStaffNavigationItems(
       : staffNavigationItems;
 
   return items.filter((item) => {
-    if (
-      !item.requiredPermissions.every((permission) =>
-        hasPermission(currentUser, permission),
-      )
-    ) {
+    if (!item.requiredPermissions.every((permission) => hasPermission(currentUser, permission))) {
       return false;
     }
     if (item.stations && !canAccessStation(currentUser, item.stations)) {
@@ -300,9 +299,7 @@ export function getStaffNavigationNodesFromItems(
   items: readonly StaffNavigationItem[],
 ): StaffNavigationNode[] {
   const itemsByKey = new Map(items.map((item) => [item.key, item]));
-  const groupedItemKeys = new Set(
-    navigationGroups.flatMap((group) => group.itemKeys),
-  );
+  const groupedItemKeys = new Set(navigationGroups.flatMap((group) => group.itemKeys));
   const directItems = items.filter((item) => !groupedItemKeys.has(item.key));
   const nodes: StaffNavigationNode[] = [];
 
@@ -350,9 +347,7 @@ export function getActiveStaffNavigationGroupKey(
   nodes: readonly StaffNavigationNode[],
 ): StaffNavigationGroupKey | null {
   const activeGroup = nodes.find(
-    (node) =>
-      node.type === "group" &&
-      node.items.some((item) => isStaffNavActive(pathname, item)),
+    (node) => node.type === "group" && node.items.some((item) => isStaffNavActive(pathname, item)),
   );
 
   return activeGroup?.type === "group" ? activeGroup.key : null;
@@ -367,6 +362,7 @@ export function getNextOpenStaffNavigationGroupKey(
 
 export function isStaffNavActive(pathname: string, item: StaffNavigationItem) {
   if (item.aliases?.includes(pathname)) return true;
+  if (item.href === "/cashiers" && pathname.startsWith("/cashiers/v1")) return false;
   if (item.href === "/admin") return pathname === item.href;
 
   return pathname === item.href || pathname.startsWith(`${item.href}/`);

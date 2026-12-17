@@ -5,13 +5,7 @@ import { AlertCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
@@ -29,10 +23,7 @@ import {
   getCurrentBusinessDateKey,
   parseBusinessDateKey,
 } from "@/lib/waiter/waiter-balance-calculations";
-import {
-  DAILY_CASH_START_DATE,
-  getDailyCashDefaultDateKey,
-} from "@/lib/daily-cash/business-date";
+import { DAILY_CASH_START_DATE, getDailyCashDefaultDateKey } from "@/lib/daily-cash/business-date";
 import { getDailyCash } from "@/lib/daily-cash/service";
 import {
   createManualExpenseAction,
@@ -55,44 +46,27 @@ const paidAtTime = new Intl.DateTimeFormat("en-US", {
   timeZone: "Africa/Nairobi",
 });
 
-function Metric({
-  label,
-  value,
-  help,
-}: {
-  label: string;
-  value: string;
-  help: string;
-}) {
+function Metric({ label, value, help }: { label: string; value: string; help: string }) {
   return (
     <Card size="sm">
       <CardHeader>
         <CardDescription>{label}</CardDescription>
         <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
       </CardHeader>
-      <CardContent className="text-xs text-muted-foreground">
-        {help}
-      </CardContent>
+      <CardContent className="text-muted-foreground text-xs">{help}</CardContent>
     </Card>
   );
 }
 
 type DailyCashData = NonNullable<Awaited<ReturnType<typeof getDailyCash>>>;
 
-function TodayCashBreakdown({
-  data,
-  date,
-}: {
-  data: DailyCashData;
-  date: string;
-}) {
+function TodayCashBreakdown({ data, date }: { data: DailyCashData; date: string }) {
   return (
     <Card>
       <CardHeader>
         <CardTitle>Today&apos;s cash breakdown</CardTitle>
         <CardDescription>
-          Paid activity only, showing where the money went and how each payment
-          was funded.
+          Paid activity only, showing where the money went and how each payment was funded.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 px-0">
@@ -119,9 +93,7 @@ function TodayCashBreakdown({
                   <TableCell>
                     <Badge variant="outline">{row.type}</Badge>
                   </TableCell>
-                  <TableCell className="font-medium">
-                    {row.description}
-                  </TableCell>
+                  <TableCell className="font-medium">{row.description}</TableCell>
                   <TableCell>{paidAtTime.format(row.paidAt)}</TableCell>
                   <TableCell className="text-right tabular-nums">
                     {money(row.revenueFunded)}
@@ -143,7 +115,7 @@ function TodayCashBreakdown({
               <TableRow>
                 <TableCell
                   colSpan={data.locked ? 6 : 7}
-                  className="py-8 text-center text-muted-foreground"
+                  className="text-muted-foreground py-8 text-center"
                 >
                   No paid expenses have been recorded for this business day.
                 </TableCell>
@@ -154,9 +126,7 @@ function TodayCashBreakdown({
         <div className="ml-auto grid max-w-md gap-2 px-6 text-sm">
           <div className="flex items-center justify-between gap-6">
             <span className="text-muted-foreground">End-day cash</span>
-            <span className="font-medium tabular-nums">
-              +{money(data.endDayCash)}
-            </span>
+            <span className="font-medium tabular-nums">+{money(data.endDayCash)}</span>
           </div>
           <div className="flex items-center justify-between gap-6">
             <span className="text-muted-foreground">Savings used</span>
@@ -172,9 +142,7 @@ function TodayCashBreakdown({
           </div>
           <div className="flex items-center justify-between gap-6 border-t pt-2 text-base">
             <span className="font-semibold">Current remaining</span>
-            <span className="font-bold tabular-nums">
-              {money(data.summary.cashAvailableNow)}
-            </span>
+            <span className="font-bold tabular-nums">{money(data.summary.cashAvailableNow)}</span>
           </div>
         </div>
       </CardContent>
@@ -219,10 +187,7 @@ export default async function DailyCashPage({
                 max={currentDate}
               />
             </div>
-            <ClearFiltersLink
-              href="/admin/daily-cash"
-              show={Boolean(params?.date)}
-            />
+            <ClearFiltersLink href="/admin/daily-cash" show={Boolean(params?.date)} />
             <Button asChild variant="outline">
               <Link prefetch={false} href="/admin/daily-cash/settings">
                 Salary settings
@@ -236,8 +201,7 @@ export default async function DailyCashPage({
           <AlertCircle />
           <AlertTitle>Salary setup required</AlertTitle>
           <AlertDescription>
-            Set the combined daily salary before Daily Cash can create records
-            or payments.
+            Set the combined daily salary before Daily Cash can create records or payments.
           </AlertDescription>
         </Alert>
       ) : (
@@ -253,8 +217,8 @@ function SupplyPayments({ data, date }: { data: DailyCashData; date: string }) {
       <CardHeader>
         <CardTitle>Supply payments</CardTitle>
         <CardDescription>
-          Closed supply days become due the next day. Pay any amount and carry
-          the remainder forward.
+          Closed supply days become due the next day. Pay any amount and carry the remainder
+          forward.
         </CardDescription>
       </CardHeader>
       <CardContent className="px-0">
@@ -292,9 +256,7 @@ function SupplyPayments({ data, date }: { data: DailyCashData; date: string }) {
                     </TableCell>
                     <TableCell>{money(row.originalTotal)}</TableCell>
                     <TableCell>{money(row.paidAmount)}</TableCell>
-                    <TableCell className="font-semibold">
-                      {money(row.amount)}
-                    </TableCell>
+                    <TableCell className="font-semibold">{money(row.amount)}</TableCell>
                     <TableCell>
                       {!data.locked ? (
                         <form
@@ -302,11 +264,7 @@ function SupplyPayments({ data, date }: { data: DailyCashData; date: string }) {
                           className="flex items-center justify-end gap-2"
                         >
                           <Input type="hidden" name="date" value={date} />
-                          <Input
-                            type="hidden"
-                            name="supplyDayId"
-                            value={row.supplyDayId}
-                          />
+                          <Input type="hidden" name="supplyDayId" value={row.supplyDayId} />
                           <Label htmlFor={inputId} className="sr-only">
                             Payment for supplies received {received}
                           </Label>
@@ -322,19 +280,13 @@ function SupplyPayments({ data, date }: { data: DailyCashData; date: string }) {
                             className="w-28"
                           />
                           <label className="flex items-center gap-1 text-xs">
-                            <Input
-                              type="checkbox"
-                              name="confirmSavings"
-                              className="size-4"
-                            />
+                            <Input type="checkbox" name="confirmSavings" className="size-4" />
                             Savings
                           </label>
                           <Button size="sm">Pay</Button>
                         </form>
                       ) : (
-                        <span className="text-sm text-muted-foreground">
-                          Read only
-                        </span>
+                        <span className="text-muted-foreground text-sm">Read only</span>
                       )}
                     </TableCell>
                   </TableRow>
@@ -342,10 +294,7 @@ function SupplyPayments({ data, date }: { data: DailyCashData; date: string }) {
               })
             ) : (
               <TableRow>
-                <TableCell
-                  colSpan={6}
-                  className="py-8 text-center text-muted-foreground"
-                >
+                <TableCell colSpan={6} className="text-muted-foreground py-8 text-center">
                   No supply balances are due.
                 </TableCell>
               </TableRow>
@@ -357,13 +306,7 @@ function SupplyPayments({ data, date }: { data: DailyCashData; date: string }) {
   );
 }
 
-function DailyCashContent({
-  data,
-  date,
-}: {
-  data: DailyCashData;
-  date: string;
-}) {
+function DailyCashContent({ data, date }: { data: DailyCashData; date: string }) {
   const locked = data.locked;
   const statusTone =
     data.status === "LOCKED"
@@ -374,22 +317,44 @@ function DailyCashContent({
   const paidExpenses = data.paidRevenueFunded + data.paidSavingsFunded;
   return (
     <>
+      <DailyCashStatus statusTone={statusTone} data={data} date={date} locked={locked} />
+      <DailyCashMetrics data={data} paidExpenses={paidExpenses} />
+      <SavingsAccountCard data={data} date={date} />
+      <SupplyPayments data={data} date={date} />
+      <SalaryPayments data={data} locked={locked} date={date} />
+      <SupplierObligations locked={locked} date={date} data={data} />
+      <ManualExpenses locked={locked} date={date} data={data} />
+      <TodayCashBreakdown data={data} date={date} />
+      <FinalizeDailyCashControl locked={locked} date={date} data={data} />
+    </>
+  );
+}
+
+function DailyCashStatus({
+  statusTone,
+  data,
+  date,
+  locked,
+}: {
+  statusTone: "default" | "destructive" | "secondary";
+  data: DailyCashData;
+  date: string;
+  locked: boolean;
+}) {
+  return (
+    <>
       <div className="flex items-center justify-between gap-3">
         <Badge variant={statusTone}>{data.status.replace("_", " ")}</Badge>
-        <span className="text-sm text-muted-foreground">
-          {date} · POS business day
-        </span>
+        <span className="text-muted-foreground text-sm">{date} · POS business day</span>
       </div>
       {data.missingWaiters.length ? (
         <Alert>
           <AlertCircle />
-          <AlertTitle>
-            Waiter revenue for {data.waiterBalanceDateKey} is incomplete
-          </AlertTitle>
+          <AlertTitle>Waiter revenue for {data.waiterBalanceDateKey} is incomplete</AlertTitle>
           <AlertDescription>
             Missing waiter end-day amounts for {data.waiterBalanceDateKey}:{" "}
-            {data.missingWaiters.map((row) => row.fullName).join(", ")}. You may
-            still record payments.
+            {data.missingWaiters.map((row) => row.fullName).join(", ")}. You may still record
+            payments.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -402,6 +367,13 @@ function DailyCashContent({
           </AlertDescription>
         </Alert>
       ) : null}
+    </>
+  );
+}
+
+function DailyCashMetrics({ data, paidExpenses }: { data: DailyCashData; paidExpenses: number }) {
+  return (
+    <>
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <Metric
           label="Waiter revenue"
@@ -434,8 +406,21 @@ function DailyCashContent({
           help="To pay all current obligations"
         />
       </section>
-      <SavingsAccountCard data={data} date={date} />
-      <SupplyPayments data={data} date={date} />
+    </>
+  );
+}
+
+function SalaryPayments({
+  data,
+  locked,
+  date,
+}: {
+  data: DailyCashData;
+  locked: boolean;
+  date: string;
+}) {
+  return (
+    <>
       <Card>
         <CardHeader>
           <CardTitle>Combined daily salary</CardTitle>
@@ -448,11 +433,9 @@ function DailyCashContent({
             <p className="text-2xl font-bold tabular-nums">
               {money(Number(data.day.salaryAmount))}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-muted-foreground text-xs">
               {data.salaryPaid ? "Paid" : "Unpaid"}
-              {data.day.salaryOverridden
-                ? " · Day override"
-                : " · Default rate"}
+              {data.day.salaryOverridden ? " · Day override" : " · Default rate"}
             </p>
           </div>
           {!locked && !data.salaryPaid ? (
@@ -460,19 +443,12 @@ function DailyCashContent({
               <form action={paySalaryAction} className="flex items-end gap-2">
                 <Input type="hidden" name="date" value={date} />
                 <label className="flex items-center gap-2 text-xs">
-                  <Input
-                    type="checkbox"
-                    name="confirmSavings"
-                    className="size-4"
-                  />
+                  <Input type="checkbox" name="confirmSavings" className="size-4" />
                   Use savings if needed
                 </label>
                 <Button>Pay salary</Button>
               </form>
-              <form
-                action={overrideSalaryAction}
-                className="flex items-end gap-2"
-              >
+              <form action={overrideSalaryAction} className="flex items-end gap-2">
                 <Input type="hidden" name="date" value={date} />
                 <div className="grid gap-1">
                   <Label className="text-xs">One-day amount</Label>
@@ -493,20 +469,34 @@ function DailyCashContent({
           ) : null}
         </CardContent>
       </Card>
+    </>
+  );
+}
+
+function SupplierObligations({
+  locked,
+  date,
+  data,
+}: {
+  locked: boolean;
+  date: string;
+  data: DailyCashData;
+}) {
+  return (
+    <>
       <Card>
         <CardHeader>
           <CardTitle>Supplier obligations and advances</CardTitle>
           <CardDescription>
-            Pay before the due date, pay more than one invoice, or record an
-            advance. Extra money clears this supplier&apos;s other open invoices
-            before becoming future credit.
+            Pay before the due date, pay more than one invoice, or record an advance. Extra money
+            clears this supplier&apos;s other open invoices before becoming future credit.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 px-0">
           {!locked ? (
             <form
               action={paySupplierAdvanceAction}
-              className="mx-6 grid gap-3 rounded-lg border bg-muted/30 p-4 md:grid-cols-[1fr_9rem_auto_auto] md:items-end"
+              className="bg-muted/30 mx-6 grid gap-3 rounded-lg border p-4 md:grid-cols-[1fr_9rem_auto_auto] md:items-end"
             >
               <Input type="hidden" name="date" value={date} />
               <div className="grid gap-1">
@@ -515,15 +505,13 @@ function DailyCashContent({
                   id="advance-supplier"
                   name="supplierId"
                   required
-                  className="h-9 rounded-md border bg-background px-3 text-sm"
+                  className="bg-background h-9 rounded-md border px-3 text-sm"
                 >
                   <option value="">Choose supplier</option>
                   {data.supplierAccounts.map((supplier) => (
                     <option key={supplier.id} value={supplier.id}>
                       {supplier.name}
-                      {supplier.credit > 0
-                        ? ` · ${money(supplier.credit)} credit`
-                        : ""}
+                      {supplier.credit > 0 ? ` · ${money(supplier.credit)} credit` : ""}
                     </option>
                   ))}
                 </select>
@@ -540,11 +528,7 @@ function DailyCashContent({
                 />
               </div>
               <label className="flex items-center gap-1 text-xs">
-                <Input
-                  type="checkbox"
-                  name="confirmSavings"
-                  className="size-4"
-                />
+                <Input type="checkbox" name="confirmSavings" className="size-4" />
                 Use savings
               </label>
               <Button type="submit">Pay supplier</Button>
@@ -566,13 +550,9 @@ function DailyCashContent({
                   const dueDateKey = row.dueDate.toISOString().slice(0, 10);
                   const paymentInputId = `supplier-payment-${row.installmentId ?? row.billId}`;
                   return (
-                    <TableRow
-                      key={`${row.billId}-${row.installmentId ?? "bill"}`}
-                    >
+                    <TableRow key={`${row.billId}-${row.installmentId ?? "bill"}`}>
                       <TableCell>{row.supplierName}</TableCell>
-                      <TableCell>
-                        {row.invoiceNumber ?? "No invoice #"}
-                      </TableCell>
+                      <TableCell>{row.invoiceNumber ?? "No invoice #"}</TableCell>
                       <TableCell>
                         {dueDateKey}{" "}
                         {dueDateKey < date ? (
@@ -589,9 +569,7 @@ function DailyCashContent({
                           </Badge>
                         )}
                       </TableCell>
-                      <TableCell className="font-semibold">
-                        {money(row.amount)}
-                      </TableCell>
+                      <TableCell className="font-semibold">{money(row.amount)}</TableCell>
                       <TableCell>
                         {!locked ? (
                           <form
@@ -599,17 +577,9 @@ function DailyCashContent({
                             className="flex flex-wrap items-center justify-end gap-2"
                           >
                             <Input type="hidden" name="date" value={date} />
-                            <Input
-                              type="hidden"
-                              name="billId"
-                              value={row.billId}
-                            />
+                            <Input type="hidden" name="billId" value={row.billId} />
                             {row.installmentId ? (
-                              <Input
-                                type="hidden"
-                                name="installmentId"
-                                value={row.installmentId}
-                              />
+                              <Input type="hidden" name="installmentId" value={row.installmentId} />
                             ) : null}
                             <Label htmlFor={paymentInputId} className="sr-only">
                               Payment amount for {row.supplierName}
@@ -628,27 +598,17 @@ function DailyCashContent({
                               className="flex items-center gap-1 text-xs"
                               title="Required when paying more than this balance"
                             >
-                              <Input
-                                type="checkbox"
-                                name="allowOverpayment"
-                                className="size-4"
-                              />
+                              <Input type="checkbox" name="allowOverpayment" className="size-4" />
                               Extra / credit
                             </label>
                             <label className="flex items-center gap-1 text-xs">
-                              <Input
-                                type="checkbox"
-                                name="confirmSavings"
-                                className="size-4"
-                              />
+                              <Input type="checkbox" name="confirmSavings" className="size-4" />
                               Savings
                             </label>
                             <Button size="sm">Pay</Button>
                           </form>
                         ) : (
-                          <span className="text-sm text-muted-foreground">
-                            Read only
-                          </span>
+                          <span className="text-muted-foreground text-sm">Read only</span>
                         )}
                       </TableCell>
                     </TableRow>
@@ -656,10 +616,7 @@ function DailyCashContent({
                 })
               ) : (
                 <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-8 text-center text-muted-foreground"
-                  >
+                  <TableCell colSpan={5} className="text-muted-foreground py-8 text-center">
                     No pending supplier obligations.
                   </TableCell>
                 </TableRow>
@@ -668,12 +625,25 @@ function DailyCashContent({
           </Table>
         </CardContent>
       </Card>
+    </>
+  );
+}
+
+function ManualExpenses({
+  locked,
+  date,
+  data,
+}: {
+  locked: boolean;
+  date: string;
+  data: DailyCashData;
+}) {
+  return (
+    <>
       <Card>
         <CardHeader>
           <CardTitle>One-time expenses</CardTitle>
-          <CardDescription>
-            Expenses are paid immediately when added.
-          </CardDescription>
+          <CardDescription>Expenses are paid immediately when added.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           {!locked ? (
@@ -688,24 +658,14 @@ function DailyCashContent({
               </div>
               <div className="grid gap-1">
                 <Label>Amount</Label>
-                <Input
-                  name="amount"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  required
-                />
+                <Input name="amount" type="number" min="0.01" step="0.01" required />
               </div>
               <div className="grid gap-1">
                 <Label>Note</Label>
                 <Input name="note" maxLength={500} />
               </div>
               <label className="flex items-center gap-2 text-xs">
-                <Input
-                  type="checkbox"
-                  name="confirmSavings"
-                  className="size-4"
-                />
+                <Input type="checkbox" name="confirmSavings" className="size-4" />
                 Use savings
               </label>
               <Button>Add expense</Button>
@@ -747,10 +707,7 @@ function DailyCashContent({
                 ))
               ) : (
                 <TableRow>
-                  <TableCell
-                    colSpan={5}
-                    className="py-8 text-center text-muted-foreground"
-                  >
+                  <TableCell colSpan={5} className="text-muted-foreground py-8 text-center">
                     No one-time expenses recorded.
                   </TableCell>
                 </TableRow>
@@ -759,7 +716,21 @@ function DailyCashContent({
           </Table>
         </CardContent>
       </Card>
-      <TodayCashBreakdown data={data} date={date} />
+    </>
+  );
+}
+
+function FinalizeDailyCashControl({
+  locked,
+  date,
+  data,
+}: {
+  locked: boolean;
+  date: string;
+  data: DailyCashData;
+}) {
+  return (
+    <>
       {!locked ? (
         <form action={finalizeDailyCashAction} className="flex justify-end">
           <Input type="hidden" name="date" value={date} />

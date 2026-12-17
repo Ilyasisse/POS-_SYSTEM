@@ -1,11 +1,11 @@
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   Card,
   DataTableCard,
   Table,
   TableCell,
-  TableHead,
   ToneBadge,
 } from "@/components/admin/shared";
 import { Input } from "@/components/ui/input";
@@ -38,17 +38,10 @@ export default async function StaffSchedulesPage() {
       description="Create station shifts; overlapping active shifts are rejected."
     >
       <Card className="p-5">
-        <form
-          action={createScheduleAction}
-          className="grid gap-4 md:grid-cols-4"
-        >
+        <form action={createScheduleAction} className="grid gap-4 md:grid-cols-4">
           <label className={label}>
             Worker
-            <select
-              name="workerId"
-              required
-              className="h-9 rounded-lg border px-3"
-            >
+            <select name="workerId" required className="h-9 rounded-lg border px-3">
               {staff.map((member) => (
                 <option key={member.id} value={member.id}>
                   {member.fullName}
@@ -81,23 +74,12 @@ export default async function StaffSchedulesPage() {
       </Card>
       <DataTableCard>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>Worker</TableHead>
-              <TableHead>Start</TableHead>
-              <TableHead>End</TableHead>
-              <TableHead>Station</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Action</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader columns={["Worker", "Start", "End", "Station", "Status", "Action"]} />
           <tbody>
             {shifts.length ? (
               shifts.map((shift) => (
                 <tr key={shift.id}>
-                  <TableCell className="font-semibold">
-                    {shift.worker.fullName}
-                  </TableCell>
+                  <TableCell className="font-semibold">{shift.worker.fullName}</TableCell>
                   <TableCell>{shift.startsAt.toLocaleString()}</TableCell>
                   <TableCell>{shift.endsAt.toLocaleString()}</TableCell>
                   <TableCell>{shift.station ?? "General"}</TableCell>
@@ -118,11 +100,7 @@ export default async function StaffSchedulesPage() {
                     {shift.status === "SCHEDULED" ? (
                       <form action={cancelScheduleAction}>
                         <input type="hidden" name="shiftId" value={shift.id} />
-                        <input
-                          type="hidden"
-                          name="reason"
-                          value="Cancelled by schedule manager"
-                        />
+                        <input type="hidden" name="reason" value="Cancelled by schedule manager" />
                         <Button size="sm" variant="outline">
                           Cancel
                         </Button>

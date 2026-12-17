@@ -8,9 +8,7 @@ import { listMobileMoneyReceipts } from "@/lib/payments/mobile-money-receipts";
 
 export const dynamic = "force-dynamic";
 
-function receiptDto(
-  receipt: Awaited<ReturnType<typeof listMobileMoneyReceipts>>[number],
-) {
+function receiptDto(receipt: Awaited<ReturnType<typeof listMobileMoneyReceipts>>[number]) {
   return {
     id: receipt.id,
     provider: receipt.providerLabel ?? "SAHAL",
@@ -24,9 +22,7 @@ function receiptDto(
       ? receipt.counterpartyIdentifiers
       : [],
     transactionAt: receipt.transactionAt?.toISOString() ?? null,
-    providerBalance: receipt.providerBalance
-      ? Number(receipt.providerBalance)
-      : null,
+    providerBalance: receipt.providerBalance ? Number(receipt.providerBalance) : null,
     receivedAt: receipt.receivedAt.toISOString(),
     parseError: receipt.parseError,
     rawMessage: receipt.rawMessage,
@@ -40,6 +36,7 @@ function receiptDto(
           amount: Number(receipt.customerCheckout.amount),
         }
       : null,
+    assignedV1Order: receipt.assignedOrder,
     assignment: receipt.paymentRequest
       ? {
           paymentRequestId: receipt.paymentRequest.id,

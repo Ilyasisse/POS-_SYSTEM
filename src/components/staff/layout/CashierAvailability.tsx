@@ -1,11 +1,31 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
+
 type Availability = "AVAILABLE" | "BUSY" | "AWAY" | "OFFLINE";
+const presenceQueryKey = ["cashier-presence"] as const;
+
 export default function CashierAvailability() {
-  const [status, setStatus] = useState<Availability>("OFFLINE");
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { data, error } = useQuery({
+    queryKey: presenceQueryKey,
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/staff/presence", { cache: "no-store", signal });
+      if (!response.ok) throw new Error("Could not load cashier status.");
+      return response.json() as Promise<{ availability: Availability }>;
+    },
+    staleTime: Infinity,
+    retry: false,
+    refetchOnWindowFocus: false,
+    gcTime: 0,
+  });
+  useEffect(() => {
+    if (error) toast({ tone: "error", description: error.message });
+  }, [error, toast]);
+
   const heartbeat = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
     await fetch("/api/staff/presence", {
@@ -15,45 +35,33 @@ export default function CashierAvailability() {
     }).catch(() => undefined);
   }, []);
   useEffect(() => {
-    let active = true;
-    void fetch("/api/staff/presence", { cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Could not load cashier status.");
-        return response.json() as Promise<{ availability: Availability }>;
-      })
-      .then((data) => {
-        if (active) setStatus(data.availability);
-      })
-      .catch((error) => {
-        if (active) toast({ tone: "error", description: error.message });
-      });
     void heartbeat();
     const interval = window.setInterval(() => void heartbeat(), 30_000);
     window.addEventListener("focus", heartbeat);
     document.addEventListener("visibilitychange", heartbeat);
     return () => {
-      active = false;
       window.clearInterval(interval);
       window.removeEventListener("focus", heartbeat);
       document.removeEventListener("visibilitychange", heartbeat);
     };
-  }, [heartbeat, toast]);
+  }, [heartbeat]);
+
   async function change(value: Availability) {
     setBusy(true);
     try {
+      await queryClient.cancelQueries({ queryKey: presenceQueryKey });
       const response = await fetch("/api/staff/presence", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ availability: value }),
       });
       if (!response.ok) throw new Error("Could not save status. Try again.");
-      setStatus(value);
+      queryClient.setQueryData(presenceQueryKey, { availability: value });
       toast({ tone: "success", description: "Cashier status updated." });
-    } catch (error) {
+    } catch (cause) {
       toast({
         tone: "error",
-        description:
-          error instanceof Error ? error.message : "Could not save status.",
+        description: cause instanceof Error ? cause.message : "Could not save status.",
       });
     } finally {
       setBusy(false);
@@ -65,9 +73,9 @@ export default function CashierAvailability() {
       <select
         aria-label="Cashier availability"
         disabled={busy}
-        value={status}
+        value={data?.availability ?? "OFFLINE"}
         onChange={(event) => void change(event.target.value as Availability)}
-        className="ml-2 rounded-lg border bg-background p-2"
+        className="bg-background ml-2 rounded-lg border p-2"
       >
         <option value="AVAILABLE">Available</option>
         <option value="BUSY">Busy</option>

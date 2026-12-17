@@ -1,5 +1,7 @@
 "use client";
 
+import type { Dispatch, SetStateAction } from "react";
+
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -41,9 +43,7 @@ function lineTotal(quantity: string, unitPrice: string) {
   if (!Number.isFinite(parsedQuantity) || !Number.isFinite(parsedUnitPrice)) {
     return 0;
   }
-  return (
-    Math.round((parsedQuantity * parsedUnitPrice + Number.EPSILON) * 100) / 100
-  );
+  return Math.round((parsedQuantity * parsedUnitPrice + Number.EPSILON) * 100) / 100;
 }
 
 function InvoiceDetailsFields({
@@ -60,9 +60,7 @@ function InvoiceDetailsFields({
       <div className="grid gap-2">
         <Label htmlFor="invoiceNumber">Invoice number</Label>
         <Input id="invoiceNumber" value="Generated automatically" disabled />
-        <p className="text-xs text-muted-foreground">
-          Assigned when the invoice draft is created.
-        </p>
+        <p className="text-muted-foreground text-xs">Assigned when the invoice draft is created.</p>
       </div>
       <div className="grid gap-2">
         <Label htmlFor="supplierReference">Supplier reference</Label>
@@ -139,15 +137,25 @@ export default function ManualSupplierInvoiceBuilder({
   const selectedCatalogIds = new Set(
     rows.flatMap((row) => (row.catalogItemId ? [row.catalogItemId] : [])),
   );
-  const total = rows.reduce(
-    (sum, row) => sum + lineTotal(row.quantity, row.unitPrice),
-    0,
-  );
+  const total = rows.reduce((sum, row) => sum + lineTotal(row.quantity, row.unitPrice), 0);
+
+  function addRow() {
+    const key = nextKey.current;
+    nextKey.current += 1;
+    setRows((current) => [
+      ...current,
+      {
+        key,
+        catalogItemId: "",
+        quantity: "1",
+        unitPrice: "",
+        notes: "",
+      },
+    ]);
+  }
 
   function updateRow(key: number, patch: Partial<InvoiceRow>) {
-    setRows((current) =>
-      current.map((row) => (row.key === key ? { ...row, ...patch } : row)),
-    );
+    setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
 
   async function handleSubmit(data: FormData) {
@@ -159,10 +167,7 @@ export default function ManualSupplierInvoiceBuilder({
     } catch (error) {
       toast({
         tone: "error",
-        description:
-          error instanceof Error
-            ? error.message
-            : "Invoice draft could not be created.",
+        description: error instanceof Error ? error.message : "Invoice draft could not be created.",
       });
     } finally {
       setPending(false);
@@ -194,7 +199,7 @@ export default function ManualSupplierInvoiceBuilder({
               </option>
             ))}
           </NativeSelect>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-muted-foreground text-sm">
             Select an active supplier to load its catalog items.
           </p>
         </div>
@@ -231,15 +236,11 @@ export default function ManualSupplierInvoiceBuilder({
         </Card>
         <Card className="p-6 text-center">
           <h2 className="font-semibold">No active catalog items</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Add or reactivate catalog items before creating an invoice for{" "}
-            {selectedSupplier.name}.
+          <p className="text-muted-foreground mt-1 text-sm">
+            Add or reactivate catalog items before creating an invoice for {selectedSupplier.name}.
           </p>
           <Button asChild className="mt-4">
-            <Link
-              prefetch={false}
-              href={`/admin/suppliers/${selectedSupplier.id}`}
-            >
+            <Link prefetch={false} href={`/admin/suppliers/${selectedSupplier.id}`}>
               Manage supplier catalog
             </Link>
           </Button>
@@ -294,166 +295,17 @@ export default function ManualSupplierInvoiceBuilder({
           onEnabledChange={setRecurrenceEnabled}
         />
 
-        <Card className="overflow-hidden p-0">
-          <div className="flex flex-col gap-3 border-b p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-semibold">Invoice items</h2>
-              <p className="text-sm text-muted-foreground">
-                Items must come from this supplier’s active catalog.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={
-                pending || rows.length >= Math.min(catalogItems.length, 100)
-              }
-              onClick={() => {
-                const key = nextKey.current;
-                nextKey.current += 1;
-                setRows((current) => [
-                  ...current,
-                  {
-                    key,
-                    catalogItemId: "",
-                    quantity: "1",
-                    unitPrice: "",
-                    notes: "",
-                  },
-                ]);
-              }}
-            >
-              <Plus /> Add item
-            </Button>
-          </div>
-          <Table>
-            <thead>
-              <tr>
-                <TableHead>Item</TableHead>
-                <TableHead>Unit</TableHead>
-                <TableHead>Quantity</TableHead>
-                <TableHead>Unit price</TableHead>
-                <TableHead>Line total</TableHead>
-                <TableHead>Notes</TableHead>
-                <TableHead>
-                  <span className="sr-only">Remove</span>
-                </TableHead>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const item = catalogById.get(row.catalogItemId);
-                return (
-                  <tr key={row.key} className="border-t align-top">
-                    <TableCell>
-                      <NativeSelect
-                        name="catalogItemId"
-                        value={row.catalogItemId}
-                        required
-                        disabled={pending}
-                        className="min-w-52"
-                        onChange={(event) => {
-                          const catalogItemId = event.target.value;
-                          updateRow(row.key, {
-                            catalogItemId,
-                            unitPrice:
-                              catalogById.get(catalogItemId)?.unitPrice ?? "",
-                          });
-                        }}
-                      >
-                        <option value="">Select item</option>
-                        {catalogItems.map((option) => (
-                          <option
-                            key={option.id}
-                            value={option.id}
-                            disabled={
-                              option.id !== row.catalogItemId &&
-                              selectedCatalogIds.has(option.id)
-                            }
-                          >
-                            {option.name}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                    </TableCell>
-                    <TableCell>{item?.unit ?? "--"}</TableCell>
-                    <TableCell>
-                      <Input
-                        name="quantity"
-                        type="number"
-                        min="0.001"
-                        max="999999999.999"
-                        step="0.001"
-                        value={row.quantity}
-                        required
-                        disabled={pending}
-                        className="min-w-28"
-                        onChange={(event) =>
-                          updateRow(row.key, { quantity: event.target.value })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        name="unitPrice"
-                        type="number"
-                        min="0"
-                        max="9999999999.99"
-                        step="0.01"
-                        value={row.unitPrice}
-                        required
-                        disabled={pending}
-                        className="min-w-32"
-                        onChange={(event) =>
-                          updateRow(row.key, { unitPrice: event.target.value })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell className="font-semibold tabular-nums">
-                      {MONEY.format(lineTotal(row.quantity, row.unitPrice))}
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        name="lineNotes"
-                        maxLength={1000}
-                        value={row.notes}
-                        disabled={pending}
-                        className="min-w-40"
-                        onChange={(event) =>
-                          updateRow(row.key, { notes: event.target.value })
-                        }
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label="Remove invoice item"
-                        disabled={pending || rows.length === 1}
-                        onClick={() =>
-                          setRows((current) =>
-                            current.filter((entry) => entry.key !== row.key),
-                          )
-                        }
-                      >
-                        <Trash2 className="text-destructive" />
-                      </Button>
-                    </TableCell>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </Table>
-          <div className="flex justify-end border-t bg-muted/30 px-5 py-4">
-            <div className="text-right">
-              <div className="text-sm text-muted-foreground">Invoice total</div>
-              <output className="text-2xl font-semibold tabular-nums">
-                {MONEY.format(total)}
-              </output>
-            </div>
-          </div>
-        </Card>
+        <InvoiceItemsEditor
+          pending={pending}
+          rows={rows}
+          catalogItems={catalogItems}
+          onAddRow={addRow}
+          setRows={setRows}
+          catalogById={catalogById}
+          updateRow={updateRow}
+          selectedCatalogIds={selectedCatalogIds}
+          total={total}
+        />
 
         <div className="flex justify-end">
           <Button type="submit" disabled={pending}>
@@ -462,5 +314,163 @@ export default function ManualSupplierInvoiceBuilder({
         </div>
       </form>
     </div>
+  );
+}
+
+function InvoiceItemsEditor({
+  pending,
+  rows,
+  catalogItems,
+  onAddRow,
+  setRows,
+  catalogById,
+  updateRow,
+  selectedCatalogIds,
+  total,
+}: {
+  pending: boolean;
+  rows: InvoiceRow[];
+  catalogItems: CatalogItem[];
+  onAddRow: () => void;
+  setRows: Dispatch<SetStateAction<InvoiceRow[]>>;
+  catalogById: Map<string, CatalogItem>;
+  updateRow: (key: number, patch: Partial<InvoiceRow>) => void;
+  selectedCatalogIds: Set<string>;
+  total: number;
+}) {
+  return (
+    <Card className="overflow-hidden p-0">
+      <div className="flex flex-col gap-3 border-b p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-semibold">Invoice items</h2>
+          <p className="text-muted-foreground text-sm">
+            Items must come from this supplier’s active catalog.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending || rows.length >= Math.min(catalogItems.length, 100)}
+          onClick={onAddRow}
+        >
+          <Plus /> Add item
+        </Button>
+      </div>
+      <Table>
+        <thead>
+          <tr>
+            <TableHead>Item</TableHead>
+            <TableHead>Unit</TableHead>
+            <TableHead>Quantity</TableHead>
+            <TableHead>Unit price</TableHead>
+            <TableHead>Line total</TableHead>
+            <TableHead>Notes</TableHead>
+            <TableHead>
+              <span className="sr-only">Remove</span>
+            </TableHead>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const item = catalogById.get(row.catalogItemId);
+            return (
+              <tr key={row.key} className="border-t align-top">
+                <TableCell>
+                  <NativeSelect
+                    name="catalogItemId"
+                    value={row.catalogItemId}
+                    required
+                    disabled={pending}
+                    className="min-w-52"
+                    onChange={(event) => {
+                      const catalogItemId = event.target.value;
+                      updateRow(row.key, {
+                        catalogItemId,
+                        unitPrice: catalogById.get(catalogItemId)?.unitPrice ?? "",
+                      });
+                    }}
+                  >
+                    <option value="">Select item</option>
+                    {catalogItems.map((option) => (
+                      <option
+                        key={option.id}
+                        value={option.id}
+                        disabled={
+                          option.id !== row.catalogItemId && selectedCatalogIds.has(option.id)
+                        }
+                      >
+                        {option.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </TableCell>
+                <TableCell>{item?.unit ?? "--"}</TableCell>
+                <TableCell>
+                  <Input
+                    name="quantity"
+                    type="number"
+                    min="0.001"
+                    max="999999999.999"
+                    step="0.001"
+                    value={row.quantity}
+                    required
+                    disabled={pending}
+                    className="min-w-28"
+                    onChange={(event) => updateRow(row.key, { quantity: event.target.value })}
+                  />
+                </TableCell>
+                <TableCell>
+                  <Input
+                    name="unitPrice"
+                    type="number"
+                    min="0"
+                    max="9999999999.99"
+                    step="0.01"
+                    value={row.unitPrice}
+                    required
+                    disabled={pending}
+                    className="min-w-32"
+                    onChange={(event) => updateRow(row.key, { unitPrice: event.target.value })}
+                  />
+                </TableCell>
+                <TableCell className="font-semibold tabular-nums">
+                  {MONEY.format(lineTotal(row.quantity, row.unitPrice))}
+                </TableCell>
+                <TableCell>
+                  <Input
+                    name="lineNotes"
+                    maxLength={1000}
+                    value={row.notes}
+                    disabled={pending}
+                    className="min-w-40"
+                    onChange={(event) => updateRow(row.key, { notes: event.target.value })}
+                  />
+                </TableCell>
+                <TableCell>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Remove invoice item"
+                    disabled={pending || rows.length === 1}
+                    onClick={() =>
+                      setRows((current) => current.filter((entry) => entry.key !== row.key))
+                    }
+                  >
+                    <Trash2 className="text-destructive" />
+                  </Button>
+                </TableCell>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Table>
+      <div className="bg-muted/30 flex justify-end border-t px-5 py-4">
+        <div className="text-right">
+          <div className="text-muted-foreground text-sm">Invoice total</div>
+          <output className="text-2xl font-semibold tabular-nums">{MONEY.format(total)}</output>
+        </div>
+      </div>
+    </Card>
   );
 }

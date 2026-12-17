@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { UserRoundSearch } from "lucide-react";
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   DataTableCard,
@@ -9,7 +10,6 @@ import {
   SearchToolbar,
   Table,
   TableCell,
-  TableHead,
   ToneBadge,
 } from "@/components/admin/shared";
 import { queryStringWithoutPage } from "@/components/admin/shared/ui/queryStringWithoutPage";
@@ -77,9 +77,7 @@ export default async function CustomersPage({
         _max: { closedAt: true },
       })
     : [];
-  const statsByCustomer = new Map(
-    customerStats.map((row) => [row.customerId, row]),
-  );
+  const statsByCustomer = new Map(customerStats.map((row) => [row.customerId, row]));
   const totalPages = Math.max(Math.ceil(totalCustomers / pageSize), 1);
 
   return (
@@ -115,17 +113,9 @@ export default async function CustomersPage({
         />
         {customers.length ? (
           <Table>
-            <thead>
-              <tr>
-                <TableHead>Customer</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Visits</TableHead>
-                <TableHead>Spend</TableHead>
-                <TableHead>Last visit</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Action</TableHead>
-              </tr>
-            </thead>
+            <TableColumnsHeader
+              columns={["Customer", "Contact", "Visits", "Spend", "Last visit", "Status", "Action"]}
+            />
             <tbody>
               {customers.map((customer) => {
                 const stats = statsByCustomer.get(customer.id);
@@ -133,13 +123,13 @@ export default async function CustomersPage({
                   <tr key={customer.id} className="border-b">
                     <TableCell>
                       <p className="font-semibold">{customer.fullName}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-muted-foreground text-xs">
                         Joined {date(customer.createdAt)}
                       </p>
                     </TableCell>
                     <TableCell>
                       <p>{customer.email}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-muted-foreground text-xs">
                         {customer.phoneNumber ?? "No phone number"}
                       </p>
                     </TableCell>
@@ -165,7 +155,11 @@ export default async function CustomersPage({
           <EmptyState
             icon={UserRoundSearch}
             title="No customers found"
-            description={q ? "Try another name, email, or phone number." : "Customer profiles appear after guests create an account."}
+            description={
+              q
+                ? "Try another name, email, or phone number."
+                : "Customer profiles appear after guests create an account."
+            }
             className="m-4"
           />
         )}

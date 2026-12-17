@@ -1,6 +1,7 @@
+import { TableColumnsHeader } from "@/components/ui/table-columns-header";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { Table, TableCell, TableHead } from "@/components/ui/table";
+import { Table, TableCell } from "@/components/ui/table";
 import { formatMoney } from "@/lib/admin/helper/formatMoney";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -32,11 +33,11 @@ export default async function PrintableSupplierPurchaseOrderPage({
   if (!order) notFound();
 
   return (
-    <main className="min-h-dvh bg-muted/30 p-4 text-foreground print:bg-white print:text-black print:p-0">
+    <main className="bg-muted/30 text-foreground min-h-dvh p-4 print:bg-white print:p-0 print:text-black">
       <div className="mx-auto mb-4 flex max-w-4xl justify-end print:hidden">
         <PrintButton />
       </div>
-      <article className="mx-auto max-w-4xl rounded-2xl border bg-background p-6 shadow-sm print:bg-white print:max-w-none print:rounded-none print:border-0 print:p-0 print:shadow-none">
+      <article className="bg-background mx-auto max-w-4xl rounded-2xl border p-6 shadow-sm print:max-w-none print:rounded-none print:border-0 print:bg-white print:p-0 print:shadow-none">
         <header className="flex items-start justify-between gap-6 border-b pb-6">
           <div className="flex items-center gap-4">
             <Image
@@ -48,43 +49,35 @@ export default async function PrintableSupplierPurchaseOrderPage({
               priority
             />
             <div>
-              <p className="text-sm font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+              <p className="text-muted-foreground text-sm font-semibold tracking-[0.2em] uppercase">
                 Mash Allah Cafe
               </p>
               <h1 className="text-3xl font-semibold">Purchase order</h1>
             </div>
           </div>
           <div className="text-right">
-            <div className="text-2xl font-semibold">
-              PO #{order.orderNumber}
-            </div>
-            <div className="text-sm text-muted-foreground">{order.status}</div>
+            <div className="text-2xl font-semibold">PO #{order.orderNumber}</div>
+            <div className="text-muted-foreground text-sm">{order.status}</div>
           </div>
         </header>
 
         <section className="grid gap-6 border-b py-6 sm:grid-cols-2">
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <h2 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
               Supplier
             </h2>
             <p className="mt-1 text-xl font-semibold">{order.supplier.name}</p>
             <p className="text-sm">{order.supplier.contactName || ""}</p>
-            <p className="text-sm">
-              {order.supplier.phone || order.supplier.email || ""}
-            </p>
+            <p className="text-sm">{order.supplier.phone || order.supplier.email || ""}</p>
           </div>
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <dt className="text-muted-foreground">Created</dt>
-              <dd className="font-medium">
-                {DATE_FORMATTER.format(order.createdAt)}
-              </dd>
+              <dd className="font-medium">{DATE_FORMATTER.format(order.createdAt)}</dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Expected delivery</dt>
-              <dd className="font-medium">
-                {DATE_FORMATTER.format(order.expectedDeliveryDate)}
-              </dd>
+              <dd className="font-medium">{DATE_FORMATTER.format(order.expectedDeliveryDate)}</dd>
             </div>
             <div className="col-span-2">
               <dt className="text-muted-foreground">Prepared by</dt>
@@ -94,15 +87,7 @@ export default async function PrintableSupplierPurchaseOrderPage({
         </section>
 
         <Table className="my-6">
-          <thead>
-            <tr>
-              <TableHead>Item</TableHead>
-              <TableHead>Unit</TableHead>
-              <TableHead>Quantity</TableHead>
-              <TableHead>Unit price</TableHead>
-              <TableHead>Line total</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader columns={["Item", "Unit", "Quantity", "Unit price", "Line total"]} />
           <tbody>
             {order.items.map((item) => (
               <tr key={item.id} className="border-t">
@@ -120,17 +105,15 @@ export default async function PrintableSupplierPurchaseOrderPage({
 
         <div className="flex justify-end border-t pt-5">
           <div className="text-right">
-            <div className="text-sm text-muted-foreground">Order total</div>
-            <div className="text-3xl font-semibold">
-              {formatMoney(Number(order.totalAmount))}
-            </div>
+            <div className="text-muted-foreground text-sm">Order total</div>
+            <div className="text-3xl font-semibold">{formatMoney(Number(order.totalAmount))}</div>
           </div>
         </div>
 
         {order.notes ? (
           <section className="mt-6 rounded-xl border p-4">
             <h2 className="font-semibold">Order notes</h2>
-            <p className="mt-1 whitespace-pre-wrap text-sm">{order.notes}</p>
+            <p className="mt-1 text-sm whitespace-pre-wrap">{order.notes}</p>
           </section>
         ) : null}
       </article>

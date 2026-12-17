@@ -1,4 +1,5 @@
 import {
+  TableColumnsHeader,
   AdminPage,
   Button,
   Card,
@@ -6,17 +7,13 @@ import {
   MetricCard,
   Table,
   TableCell,
-  TableHead,
   ToneBadge,
 } from "@/components/admin/shared";
 import { Input } from "@/components/ui/input";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 import { prisma } from "@/lib/prisma";
-import {
-  approveAttendanceAction,
-  saveAttendancePolicyAction,
-} from "../actions";
+import { approveAttendanceAction, saveAttendancePolicyAction } from "../actions";
 
 const label = "grid gap-1 text-sm font-semibold text-foreground";
 
@@ -55,10 +52,7 @@ export default async function AttendanceAdminPage() {
       </section>
       <Card className="p-5">
         <h2 className="mb-4 font-bold">Attendance policy</h2>
-        <form
-          action={saveAttendancePolicyAction}
-          className="grid gap-4 md:grid-cols-4"
-        >
+        <form action={saveAttendancePolicyAction} className="grid gap-4 md:grid-cols-4">
           <label className={label}>
             Shift minutes
             <Input
@@ -107,7 +101,7 @@ export default async function AttendanceAdminPage() {
                 <input type="hidden" name="shiftId" value={shift.id} />
                 <div>
                   <strong>{shift.worker.fullName}</strong>
-                  <div className="text-xs text-muted-foreground">
+                  <div className="text-muted-foreground text-xs">
                     {shift.startsAt.toLocaleString()}
                   </div>
                 </div>
@@ -139,34 +133,21 @@ export default async function AttendanceAdminPage() {
               </form>
             ))
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No shifts await approval.
-            </p>
+            <p className="text-muted-foreground text-sm">No shifts await approval.</p>
           )}
         </div>
       </Card>
       <DataTableCard>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>Business date</TableHead>
-              <TableHead>Worker</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Worked</TableHead>
-              <TableHead>Late</TableHead>
-              <TableHead>Overtime</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={["Business date", "Worker", "Status", "Worked", "Late", "Overtime"]}
+          />
           <tbody>
             {records.length ? (
               records.map((record) => (
                 <tr key={record.id}>
-                  <TableCell>
-                    {record.businessDate.toLocaleDateString()}
-                  </TableCell>
-                  <TableCell className="font-semibold">
-                    {record.worker.fullName}
-                  </TableCell>
+                  <TableCell>{record.businessDate.toLocaleDateString()}</TableCell>
+                  <TableCell className="font-semibold">{record.worker.fullName}</TableCell>
                   <TableCell>
                     <ToneBadge
                       tone={

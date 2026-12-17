@@ -25,7 +25,7 @@ function refreshManagerViews() {
   revalidatePath("/manager/reports");
   revalidatePath("/manager/waiter-orders");
   revalidatePath("/admin/reports");
-  revalidatePath("/cashier");
+  revalidatePath("/cashiers");
   revalidatePath("/waiter");
   revalidatePath("/kitchen");
 }

@@ -1,5 +1,8 @@
 "use client";
 
+import type { Dispatch, SetStateAction, ActionDispatch } from "react";
+import type { CartLine } from "@/lib/types";
+
 import {
   useDeferredValue,
   useEffect,
@@ -44,8 +47,7 @@ import { bodyFont } from "./customer-order-styles";
 import { normalizeCustomerPaymentPhone } from "@/lib/payments/customer-ussd";
 
 const posthogConfigured = Boolean(
-  process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN &&
-  process.env.NEXT_PUBLIC_POSTHOG_HOST,
+  process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN && process.env.NEXT_PUBLIC_POSTHOG_HOST,
 );
 
 function isPastScrollOffset(offset: number) {
@@ -57,9 +59,7 @@ function scrollToTop() {
 }
 
 function useBackToTopVisibility(offset: number) {
-  const [showBackToTop, setShowBackToTop] = useState(() =>
-    isPastScrollOffset(offset),
-  );
+  const [showBackToTop, setShowBackToTop] = useState(() => isPastScrollOffset(offset));
 
   useEffect(() => {
     function handleScroll() {
@@ -255,144 +255,56 @@ type CustomerOrderPageProps = {
   accountName?: string;
 };
 
-export default function CustomerOrderPage({
+export default function CustomerOrderPage(props: CustomerOrderPageProps) {
+  const catalog = useCustomerOrderData();
+  return (
+    <CustomerOrderExperience
+      key={catalog.loading || catalog.error ? "loading" : "ready"}
+      {...props}
+      catalog={catalog}
+    />
+  );
+}
+
+function CustomerOrderExperience({
   authState,
   accountName = "",
-}: CustomerOrderPageProps) {
-  const {
-    productsAll,
-    categories,
-    baristas,
-    loading,
-    error: catalogError,
-  } = useCustomerOrderData();
-  const {
-    cart,
-    addToCart,
-    changeQuantity,
-    removeFromCart,
-    clearCart,
-    replaceCart,
-    calculateCartTotal,
-  } = useWaiterCart();
+  catalog,
+}: CustomerOrderPageProps & {
+  catalog: ReturnType<typeof useCustomerOrderData>;
+}) {
+  const { productsAll, categories, baristas, loading, error: catalogError } = catalog;
+  // Mount a new ordering session once its catalog can validate the saved draft.
+  const [restored] = useState(() =>
+    loading || catalogError ? null : restoreCustomerOrderDraft(productsAll, baristas),
+  );
+  const [fulfillment] = useState(() =>
+    loading || catalogError ? null : restoreCustomerFulfillment(),
+  );
+  const { cart, addToCart, changeQuantity, removeFromCart, clearCart, calculateCartTotal } =
+    useWaiterCart(restored?.cart);
 
   const [orderState, dispatchOrderState] = useReducer(customerOrderReducer, {
     ...initialCustomerOrderState,
-    customerName: accountName,
+    ...restoredCustomerState(restored, accountName),
+    ...(fulfillment ?? {}),
   });
   const [signInOpen, setSignInOpen] = useState(false);
   const [signInError, setSignInError] = useState("");
-  const [draftReady, setDraftReady] = useState(false);
-  const restoredRef = useRef(false);
-  const checkoutKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    checkoutKeyRef.current = null;
-  }, [
-    cart,
-    orderState.customerName,
-    orderState.customerPhone,
-    orderState.orderNote,
-    orderState.orderType,
-    orderState.tableId,
-  ]);
+
   const deferredSearch = useDeferredValue(orderState.searchTerm);
   const [isFiltering, startFiltering] = useTransition();
   const showBackToTop = useBackToTopVisibility(520);
 
-  const kioskCategories = useMemo(
-    () => getMenuCategories(categories, productsAll),
-    [categories, productsAll],
-  );
-  const kioskProducts = useMemo(
-    () =>
-      productsAll.map((product) => ({
-        ...product,
-        price: Number(product.price) || 0,
-      })),
-    [productsAll],
-  );
-
-  const categoryChips = useMemo(
-    () => [
-      {
-        id: "all",
-        name: "All",
-        count: kioskProducts.length,
-      },
-      ...kioskCategories.map((category) => ({
-        id: category.id,
-        name: category.name,
-        count: kioskProducts.filter(
-          (product) => product.category?.id === category.id,
-        ).length,
-      })),
-    ],
-    [kioskCategories, kioskProducts],
-  );
-  const selectedCategory =
-    orderState.selectedCategoryValue === "all" ||
-    categoryChips.some(
-      (category) => category.id === orderState.selectedCategoryValue,
-    )
-      ? orderState.selectedCategoryValue
-      : "all";
-
-  const filteredProducts = useMemo(() => {
-    const term = deferredSearch.toLowerCase().trim();
-
-    return kioskProducts.filter((product) => {
-      const matchesCategory =
-        selectedCategory === "all" || product.category?.id === selectedCategory;
-      const matchesSearch =
-        !term ||
-        product.name.toLowerCase().includes(term) ||
-        (product.description ?? "").toLowerCase().includes(term);
-
-      return matchesCategory && matchesSearch;
-    });
-  }, [deferredSearch, kioskProducts, selectedCategory]);
-
-  const selectedCategoryName =
-    categoryChips.find((category) => category.id === selectedCategory)?.name ??
-    "All";
+  const { categoryChips, selectedCategory, filteredProducts, selectedCategoryName } =
+    useCustomerMenuView({ categories, productsAll, orderState, deferredSearch });
 
   const cartCount = cart.reduce((count, item) => count + item.quantity, 0);
   const cartSubtotal = calculateCartTotal();
 
   useEffect(() => {
-    if (loading || catalogError || restoredRef.current) return;
-    restoredRef.current = true;
-    const restored = restoreCustomerOrderDraft(productsAll, baristas);
-    if (restored) {
-      replaceCart(restored.cart);
-      const issues = [
-        restored.skipped > 0
-          ? `${restored.skipped} unavailable item(s) were removed. Add them again if needed.`
-          : "",
-        restored.repriced > 0
-          ? `${restored.repriced} item(s) have updated prices. Review the total before checkout.`
-          : "",
-      ].filter(Boolean);
-      dispatchOrderState({
-        type: "draftRestored",
-        customerName: accountName || restored.customerName,
-        customerPhone: restored.customerPhone,
-        orderNote: "",
-        message: issues.length
-          ? ""
-          : "Your order is ready to review. Press Checkout when you are ready.",
-        error: issues.join(" "),
-      });
-    }
-    const fulfillment = restoreCustomerFulfillment();
-    if (fulfillment)
-      dispatchOrderState({ type: "fulfillmentChanged", ...fulfillment });
-    setDraftReady(true);
-  }, [loading, catalogError, productsAll, baristas, replaceCart, accountName]);
-
-  useEffect(() => {
-    if (!draftReady) return;
-    if (cart.length === 0) {
+    if (loading || catalogError) return;
+    if (!cart.length) {
       clearCustomerOrderDraft();
       return;
     }
@@ -404,13 +316,14 @@ export default function CustomerOrderPage({
       orderState.orderNote,
     );
   }, [
-    draftReady,
+    loading,
+    catalogError,
     cart,
+    orderState.orderType,
+    orderState.tableId,
     orderState.customerName,
     orderState.customerPhone,
     orderState.orderNote,
-    orderState.orderType,
-    orderState.tableId,
   ]);
 
   useAos(
@@ -443,10 +356,7 @@ export default function CustomerOrderPage({
       return;
     }
 
-    if (
-      getProductModifierGroups(product).length > 0 ||
-      product.category?.station === "BARISTA"
-    ) {
+    if (getProductModifierGroups(product).length > 0 || product.category?.station === "BARISTA") {
       dispatchOrderState({ type: "modifierOpened", product });
       return;
     }
@@ -500,6 +410,223 @@ export default function CustomerOrderPage({
     dispatchOrderState({ type: "modifierConfirmed" });
   }
 
+  const { handlePlaceOrder, handleContinueWithGoogle } = useCustomerCheckoutActions({
+    cart,
+    dispatchOrderState,
+    authState,
+    setSignInError,
+    setSignInOpen,
+    orderState,
+  });
+
+  return (
+    <main
+      className="bg-size[28px_28px,auto] text-foreground relative min-h-screen overflow-hidden bg-[linear-gradient(120deg,rgba(31,41,55,0.10)_0_1px,transparent_1px_100%),linear-gradient(180deg,#f4eadb_0%,#fffaf3_34%,#e7d1b1_100%)] dark:bg-[linear-gradient(120deg,rgba(255,255,255,0.04)_0_1px,transparent_1px_100%),linear-gradient(180deg,var(--background)_0%,var(--card)_45%,var(--background)_100%)]"
+      style={{ fontFamily: bodyFont }}
+    >
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-52 bg-[linear-gradient(180deg,rgba(255,255,255,0.72),rgba(255,255,255,0))]" />
+
+      <div className="relative mx-auto max-w-7xl px-3 py-3 sm:px-5 sm:py-5 lg:px-8 lg:py-6">
+        <CustomerOrderHeader
+          historyHref="/customer/orders"
+          cartSubtotal={cartSubtotal}
+          cartCount={cartCount}
+          onReset={resetKiosk}
+          onOpenCart={() => dispatchOrderState({ type: "cartOpened" })}
+        />
+        {catalogError ? (
+          <div
+            role="alert"
+            className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+          >
+            {catalogError}
+          </div>
+        ) : null}
+
+        <MenuBrowserPanel
+          searchTerm={orderState.searchTerm}
+          categoryChips={categoryChips}
+          selectedCategory={selectedCategory}
+          onSearchChange={(searchTerm) => dispatchOrderState({ type: "searchChanged", searchTerm })}
+          onCategorySelect={(category) =>
+            startFiltering(() => {
+              dispatchOrderState({ type: "categorySelected", category });
+            })
+          }
+        />
+
+        <ProductGridPanel
+          loading={loading}
+          filteredProducts={filteredProducts}
+          baristas={baristas}
+          selectedCategoryName={selectedCategoryName}
+          isFiltering={isFiltering}
+          onProductClick={handleProductClick}
+        />
+      </div>
+
+      <BackToTopButton
+        show={showBackToTop && !orderState.cartOpen && !orderState.modifierModalOpen}
+        onClick={scrollToTop}
+      />
+
+      <CustomerOrderOverlays
+        orderState={orderState}
+        baristas={baristas}
+        cart={cart}
+        cartSubtotal={cartSubtotal}
+        cartCount={cartCount}
+        onCloseModifier={closeModifierModal}
+        onConfirmModifier={handleModifierConfirm}
+        onCloseCart={() => dispatchOrderState({ type: "cartClosed" })}
+        onCustomerNameChange={(customerName) =>
+          dispatchOrderState({ type: "customerNameChanged", customerName })
+        }
+        onCustomerPhoneChange={(customerPhone) =>
+          dispatchOrderState({ type: "customerPhoneChanged", customerPhone })
+        }
+        onFulfillmentChange={(orderType, tableId) =>
+          dispatchOrderState({ type: "fulfillmentChanged", orderType, tableId })
+        }
+        onOrderNoteChange={(orderNote) =>
+          dispatchOrderState({ type: "orderNoteChanged", orderNote })
+        }
+        onChangeQuantity={changeQuantity}
+        onRemove={removeFromCart}
+        onClearCart={() => {
+          clearCustomerOrderDraft();
+          clearCart();
+          dispatchOrderState({ type: "cartCleared" });
+        }}
+        onCheckout={handlePlaceOrder}
+      />
+      <CustomerSignInDialog
+        signInOpen={signInOpen}
+        setSignInOpen={setSignInOpen}
+        signInError={signInError}
+        handleContinueWithGoogle={handleContinueWithGoogle}
+      />
+    </main>
+  );
+}
+
+function restoredCustomerState(
+  restored: ReturnType<typeof restoreCustomerOrderDraft>,
+  accountName: string,
+) {
+  if (!restored) return { customerName: accountName };
+  const issues = [
+    restored.skipped > 0
+      ? restored.skipped + " unavailable item(s) were removed. Add them again if needed."
+      : "",
+    restored.repriced > 0
+      ? restored.repriced + " item(s) have updated prices. Review the total before checkout."
+      : "",
+  ].filter(Boolean);
+  return {
+    customerName: accountName || restored.customerName,
+    customerPhone: restored.customerPhone,
+    orderNote: "",
+    submitMessage: issues.length
+      ? ""
+      : "Your order is ready to review. Press Checkout when you are ready.",
+    submitError: issues.join(" "),
+    cartOpen: true,
+  };
+}
+
+function useCustomerMenuView({
+  categories,
+  productsAll,
+  orderState,
+  deferredSearch,
+}: {
+  categories: Category[];
+  productsAll: Product[];
+  orderState: CustomerOrderState;
+  deferredSearch: string;
+}) {
+  const kioskCategories = useMemo(
+    () => getMenuCategories(categories, productsAll),
+    [categories, productsAll],
+  );
+  const kioskProducts = useMemo(
+    () =>
+      productsAll.map((product) => ({
+        ...product,
+        price: Number(product.price) || 0,
+      })),
+    [productsAll],
+  );
+
+  const categoryChips = useMemo(
+    () => [
+      {
+        id: "all",
+        name: "All",
+        count: kioskProducts.length,
+      },
+      ...kioskCategories.map((category) => ({
+        id: category.id,
+        name: category.name,
+        count: kioskProducts.filter((product) => product.category?.id === category.id).length,
+      })),
+    ],
+    [kioskCategories, kioskProducts],
+  );
+  const selectedCategory =
+    orderState.selectedCategoryValue === "all" ||
+    categoryChips.some((category) => category.id === orderState.selectedCategoryValue)
+      ? orderState.selectedCategoryValue
+      : "all";
+
+  const filteredProducts = useMemo(() => {
+    const term = deferredSearch.toLowerCase().trim();
+
+    return kioskProducts.filter((product) => {
+      const matchesCategory =
+        selectedCategory === "all" || product.category?.id === selectedCategory;
+      const matchesSearch =
+        !term ||
+        product.name.toLowerCase().includes(term) ||
+        (product.description ?? "").toLowerCase().includes(term);
+
+      return matchesCategory && matchesSearch;
+    });
+  }, [deferredSearch, kioskProducts, selectedCategory]);
+
+  const selectedCategoryName =
+    categoryChips.find((category) => category.id === selectedCategory)?.name ?? "All";
+  return { categoryChips, selectedCategory, filteredProducts, selectedCategoryName };
+}
+
+function useCustomerCheckoutActions({
+  cart,
+  dispatchOrderState,
+  authState,
+  setSignInError,
+  setSignInOpen,
+  orderState,
+}: {
+  cart: CartLine[];
+  dispatchOrderState: ActionDispatch<[action: CustomerOrderAction]>;
+  authState: CustomerOrderPageProps["authState"];
+  setSignInError: Dispatch<SetStateAction<string>>;
+  setSignInOpen: Dispatch<SetStateAction<boolean>>;
+  orderState: CustomerOrderState;
+}) {
+  const checkoutKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    checkoutKeyRef.current = null;
+  }, [
+    cart,
+    orderState.customerName,
+    orderState.customerPhone,
+    orderState.orderNote,
+    orderState.orderType,
+    orderState.tableId,
+  ]);
+
   async function handlePlaceOrder() {
     if (cart.length === 0) {
       dispatchOrderState({
@@ -523,8 +650,7 @@ export default function CustomerOrderPage({
     if (!normalizeCustomerPaymentPhone(orderState.customerPhone)) {
       dispatchOrderState({
         type: "checkoutBlocked",
-        error:
-          "Enter 90 followed by seven digits for the phone sending payment.",
+        error: "Enter 90 followed by seven digits for the phone sending payment.",
       });
       return;
     }
@@ -586,9 +712,7 @@ export default function CustomerOrderPage({
       if (!response.ok || !data.checkout?.id) {
         throw new Error(data.error || "Could not start mobile money checkout.");
       }
-      window.location.assign(
-        `/customer/checkout/${encodeURIComponent(data.checkout.id)}`,
-      );
+      window.location.assign(`/customer/checkout/${encodeURIComponent(data.checkout.id)}`);
     } catch (error) {
       dispatchOrderState({
         type: "checkoutFailed",
@@ -615,126 +739,47 @@ export default function CustomerOrderPage({
     }
     window.location.assign("/auth/google/start?next=%2Fcustomer");
   }
+  return { handlePlaceOrder, handleContinueWithGoogle };
+}
 
+function CustomerSignInDialog({
+  signInOpen,
+  setSignInOpen,
+  signInError,
+  handleContinueWithGoogle,
+}: {
+  signInOpen: boolean;
+  setSignInOpen: Dispatch<SetStateAction<boolean>>;
+  signInError: string;
+  handleContinueWithGoogle: () => void;
+}) {
   return (
-    <main
-      className="relative min-h-screen overflow-hidden bg-[linear-gradient(120deg,rgba(31,41,55,0.10)_0_1px,transparent_1px_100%),linear-gradient(180deg,#f4eadb_0%,#fffaf3_34%,#e7d1b1_100%)] bg-size[28px_28px,auto] text-foreground dark:bg-[linear-gradient(120deg,rgba(255,255,255,0.04)_0_1px,transparent_1px_100%),linear-gradient(180deg,var(--background)_0%,var(--card)_45%,var(--background)_100%)]"
-      style={{ fontFamily: bodyFont }}
-    >
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-52 bg-[linear-gradient(180deg,rgba(255,255,255,0.72),rgba(255,255,255,0))]" />
-
-      <div className="relative mx-auto max-w-7xl px-3 py-3 sm:px-5 sm:py-5 lg:px-8 lg:py-6">
-        <CustomerOrderHeader
-          historyHref="/customer/orders"
-          cartSubtotal={cartSubtotal}
-          cartCount={cartCount}
-          onReset={resetKiosk}
-          onOpenCart={() => dispatchOrderState({ type: "cartOpened" })}
-        />
-        {catalogError ? (
-          <div
-            role="alert"
-            className="mt-4 rounded-2xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-4 text-rose-800 dark:text-rose-300"
-          >
-            {catalogError}
-          </div>
+    <Dialog open={signInOpen} onOpenChange={setSignInOpen}>
+      <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl p-6">
+        <DialogHeader>
+          <DialogTitle>Sign in to place your order</DialogTitle>
+          <DialogDescription>
+            Continue with Google. We will bring you back to this cart so you can review it before
+            placing your order.
+          </DialogDescription>
+        </DialogHeader>
+        {signInError ? (
+          <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+            {signInError}
+          </p>
         ) : null}
-
-        <MenuBrowserPanel
-          searchTerm={orderState.searchTerm}
-          categoryChips={categoryChips}
-          selectedCategory={selectedCategory}
-          onSearchChange={(searchTerm) =>
-            dispatchOrderState({ type: "searchChanged", searchTerm })
-          }
-          onCategorySelect={(category) =>
-            startFiltering(() => {
-              dispatchOrderState({ type: "categorySelected", category });
-            })
-          }
-        />
-
-        <ProductGridPanel
-          loading={loading}
-          filteredProducts={filteredProducts}
-          baristas={baristas}
-          selectedCategoryName={selectedCategoryName}
-          isFiltering={isFiltering}
-          onProductClick={handleProductClick}
-        />
-      </div>
-
-      <BackToTopButton
-        show={
-          showBackToTop && !orderState.cartOpen && !orderState.modifierModalOpen
-        }
-        onClick={scrollToTop}
-      />
-
-      <CustomerOrderOverlays
-        orderState={orderState}
-        baristas={baristas}
-        cart={cart}
-        cartSubtotal={cartSubtotal}
-        cartCount={cartCount}
-        onCloseModifier={closeModifierModal}
-        onConfirmModifier={handleModifierConfirm}
-        onCloseCart={() => dispatchOrderState({ type: "cartClosed" })}
-        onCustomerNameChange={(customerName) =>
-          dispatchOrderState({ type: "customerNameChanged", customerName })
-        }
-        onCustomerPhoneChange={(customerPhone) =>
-          dispatchOrderState({ type: "customerPhoneChanged", customerPhone })
-        }
-        onFulfillmentChange={(orderType, tableId) =>
-          dispatchOrderState({ type: "fulfillmentChanged", orderType, tableId })
-        }
-        onOrderNoteChange={(orderNote) =>
-          dispatchOrderState({ type: "orderNoteChanged", orderNote })
-        }
-        onChangeQuantity={changeQuantity}
-        onRemove={removeFromCart}
-        onClearCart={() => {
-          clearCustomerOrderDraft();
-          clearCart();
-          dispatchOrderState({ type: "cartCleared" });
-        }}
-        onCheckout={handlePlaceOrder}
-      />
-      <Dialog open={signInOpen} onOpenChange={setSignInOpen}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl p-6">
-          <DialogHeader>
-            <DialogTitle>Sign in to place your order</DialogTitle>
-            <DialogDescription>
-              Continue with Google. We will bring you back to this cart so you
-              can review it before placing your order.
-            </DialogDescription>
-          </DialogHeader>
-          {signInError ? (
-            <p
-              role="alert"
-              className="text-sm text-rose-700 dark:text-rose-300"
-            >
-              {signInError}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            onClick={handleContinueWithGoogle}
-            className="w-full rounded-full"
-          >
-            Continue with Google
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setSignInOpen(false)}
-            className="w-full rounded-full"
-          >
-            Keep editing
-          </Button>
-        </DialogContent>
-      </Dialog>
-    </main>
+        <Button type="button" onClick={handleContinueWithGoogle} className="w-full rounded-full">
+          Continue with Google
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setSignInOpen(false)}
+          className="w-full rounded-full"
+        >
+          Keep editing
+        </Button>
+      </DialogContent>
+    </Dialog>
   );
 }

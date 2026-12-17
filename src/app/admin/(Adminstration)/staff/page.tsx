@@ -1,12 +1,12 @@
 ﻿import AutoSubmitSelect from "@/components/AutoSubmitSelect";
 import {
+  TableColumnsHeader,
   AdminPage,
   SearchToolbar,
   MetricCard,
   Table,
   DataTableCard,
   TableCell,
-  TableHead,
   StatusBadge,
 } from "@/components/admin/shared";
 import { prisma } from "@/lib/prisma";
@@ -43,12 +43,9 @@ export default async function StaffPage({ searchParams }: StaffPageProps) {
     },
   });
   const allStaff = userRows;
-  const roles = Array.from(
-    new Set(allStaff.map((member) => member.role)),
-  ).toSorted();
+  const roles = Array.from(new Set(allStaff.map((member) => member.role))).toSorted();
   const requestedRole = params?.role as (typeof roles)[number] | undefined;
-  const role =
-    requestedRole && roles.includes(requestedRole) ? requestedRole : "all";
+  const role = requestedRole && roles.includes(requestedRole) ? requestedRole : "all";
   const status = normalizeFilterChoice(
     params?.status,
     ["all", "active", "inactive"] as const,
@@ -56,13 +53,10 @@ export default async function StaffPage({ searchParams }: StaffPageProps) {
   );
   const staff = allStaff.filter((member) => {
     const matchesSearch =
-      !q ||
-      member.fullName.toLowerCase().includes(q) ||
-      member.email.toLowerCase().includes(q);
+      !q || member.fullName.toLowerCase().includes(q) || member.email.toLowerCase().includes(q);
     const matchesRole = role === "all" || member.role === role;
     const matchesStatus =
-      status === "all" ||
-      (status === "active" ? member.isActive : !member.isActive);
+      status === "all" || (status === "active" ? member.isActive : !member.isActive);
     return matchesSearch && matchesRole && matchesStatus;
   });
 
@@ -83,32 +77,14 @@ export default async function StaffPage({ searchParams }: StaffPageProps) {
         className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
       >
         {[
-          [
-            "Employment",
-            "Compensation profiles and effective dates",
-            "/admin/staff/employment",
-          ],
-          [
-            "Schedules",
-            "Plan station shifts and prevent conflicts",
-            "/admin/staff/schedules",
-          ],
-          [
-            "Attendance",
-            "Approve attendance, lateness and overtime",
-            "/admin/staff/attendance",
-          ],
-          [
-            "Payroll",
-            "Preview, approve and finalize payroll",
-            "/admin/staff/payroll",
-          ],
+          ["Employment", "Compensation profiles and effective dates", "/admin/staff/employment"],
+          ["Schedules", "Plan station shifts and prevent conflicts", "/admin/staff/schedules"],
+          ["Attendance", "Approve attendance, lateness and overtime", "/admin/staff/attendance"],
+          ["Payroll", "Preview, approve and finalize payroll", "/admin/staff/payroll"],
         ].map(([title, description, href]) => (
           <Card className="p-5" key={href}>
             <h2 className="font-bold">{title}</h2>
-            <p className="mt-1 min-h-10 text-sm text-muted-foreground">
-              {description}
-            </p>
+            <p className="text-muted-foreground mt-1 min-h-10 text-sm">{description}</p>
             <Button asChild variant="outline" className="mt-4">
               <Link prefetch={false} href={href}>
                 Open {title}
@@ -120,7 +96,7 @@ export default async function StaffPage({ searchParams }: StaffPageProps) {
 
       <DataTableCard
         footer={
-          <p className="text-sm font-medium text-muted-foreground">
+          <p className="text-muted-foreground text-sm font-medium">
             Showing 1 to {staff.length} of {allStaff.length} staff
           </p>
         }
@@ -146,17 +122,9 @@ export default async function StaffPage({ searchParams }: StaffPageProps) {
           </AutoSubmitSelect>
         </SearchToolbar>
         <Table>
-          <thead>
-            <tr>
-              <TableHead>#</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Phone</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Joined On</TableHead>
-              <TableHead>Activity</TableHead>
-            </tr>
-          </thead>
+          <TableColumnsHeader
+            columns={["#", "Name", "Role", "Phone", "Status", "Joined On", "Activity"]}
+          />
           <tbody>
             {staff.length === 0 ? (
               <tr>
@@ -166,15 +134,11 @@ export default async function StaffPage({ searchParams }: StaffPageProps) {
               </tr>
             ) : (
               staff.map((member, index) => (
-                <tr key={member.id} className="border-b border-border">
-                  <TableCell className="font-bold text-muted-foreground">
-                    {index + 1}
-                  </TableCell>
-                  <TableCell className="font-black text-foreground">
+                <tr key={member.id} className="border-border border-b">
+                  <TableCell className="text-muted-foreground font-bold">{index + 1}</TableCell>
+                  <TableCell className="text-foreground font-black">
                     <div>{member.fullName}</div>
-                    <div className="text-xs font-medium text-muted-foreground">
-                      {member.email}
-                    </div>
+                    <div className="text-muted-foreground text-xs font-medium">{member.email}</div>
                   </TableCell>
                   <TableCell>{formatRole(member.role)}</TableCell>
                   <TableCell>{member.phoneNumber ?? "-"}</TableCell>
@@ -188,9 +152,7 @@ export default async function StaffPage({ searchParams }: StaffPageProps) {
                       year: "numeric",
                     })}
                   </TableCell>
-                  <TableCell>
-                    {member._count.waiterOrders + member._count.orders} orders
-                  </TableCell>
+                  <TableCell>{member._count.waiterOrders + member._count.orders} orders</TableCell>
                 </tr>
               ))
             )}

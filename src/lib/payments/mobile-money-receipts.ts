@@ -8,16 +8,9 @@ import { closeSettledTableChecks } from "@/lib/cashier/table-checks";
 import { getPaymentReceiptBusinessDayRange } from "@/lib/cashier/cashier-business-day";
 import { prisma } from "@/lib/prisma";
 import { MACRODROID_GATEWAY_ID } from "@/lib/payments/macrodroid-auth";
-import {
-  fingerprintSms,
-  parseSahalMessage,
-} from "@/lib/payments/macrodroid-sahal";
-
+import { fingerprintSms, parseSahalMessage } from "@/lib/payments/macrodroid-sahal";
 const cents = (value: unknown) => Math.round(Number(value) * 100);
 const decimal = (value: number) => new Prisma.Decimal(value);
-const auditValue = (value: unknown) =>
-  JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
-
 export async function recordMacrodroidHeartbeat(
   sender: string,
   receiptReceived = false,
@@ -38,7 +31,6 @@ export async function recordMacrodroidHeartbeat(
     },
   });
 }
-
 export async function ingestMobileMoneyReceipt(input: {
   sender: string;
   rawMessage: string;
@@ -75,7 +67,6 @@ export async function ingestMobileMoneyReceipt(input: {
         parseError: parsed.error,
         receivedAt,
       };
-
   try {
     const receipt = await prisma.$transaction(async (tx) => {
       const created = await tx.mobileMoneyReceipt.create({ data });
@@ -97,10 +88,7 @@ export async function ingestMobileMoneyReceipt(input: {
     });
     return { duplicate: false, receipt };
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const receipt = await prisma.mobileMoneyReceipt.findFirst({
         where: {
           OR: [
@@ -124,7 +112,6 @@ export async function ingestMobileMoneyReceipt(input: {
     throw error;
   }
 }
-
 export async function listMobileMoneyReceipts(now: Date = new Date()) {
   const { start, end } = getPaymentReceiptBusinessDayRange(now);
   return prisma.mobileMoneyReceipt.findMany({
@@ -136,6 +123,7 @@ export async function listMobileMoneyReceipts(now: Date = new Date()) {
       ],
     },
     include: {
+      assignedOrder: { select: { id: true, orderNumber: true } },
       customerCheckout: {
         select: {
           id: true,
@@ -157,27 +145,21 @@ export async function listMobileMoneyReceipts(now: Date = new Date()) {
     orderBy: [{ transactionAt: "desc" }, { receivedAt: "desc" }],
   });
 }
-
 export async function assignMobileMoneyReceipt(input: {
   receiptId: string;
   paymentRequestId: string;
-  cashier: { id: string; fullName: string };
+  cashier: {
+    id: string;
+    fullName: string;
+  };
   now?: Date;
 }) {
   const now = input.now ?? new Date();
   const { start, end } = getPaymentReceiptBusinessDayRange(now);
-
   return prisma.$transaction(
     async (tx) => {
-      await tx.$queryRawUnsafe(
-        'SELECT "id" FROM "PaymentRequest" WHERE "id" = $1 FOR UPDATE',
-        input.paymentRequestId,
-      );
-      await tx.$queryRawUnsafe(
-        'SELECT "id" FROM "MobileMoneyReceipt" WHERE "id" = $1 FOR UPDATE',
-        input.receiptId,
-      );
-
+      await tx.$queryRaw`SELECT "id" FROM "PaymentRequest" WHERE "id" = ${input.paymentRequestId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "MobileMoneyReceipt" WHERE "id" = ${input.receiptId} FOR UPDATE`;
       const [request, receipt] = await Promise.all([
         tx.paymentRequest.findUnique({
           where: { id: input.paymentRequestId },
@@ -185,7 +167,6 @@ export async function assignMobileMoneyReceipt(input: {
         }),
         tx.mobileMoneyReceipt.findUnique({ where: { id: input.receiptId } }),
       ]);
-
       if (!request) throw new Error("Payment request not found.");
       if (!receipt) throw new Error("Payment receipt not found.");
       if (request.cashierId !== input.cashier.id) {
@@ -199,45 +180,30 @@ export async function assignMobileMoneyReceipt(input: {
         throw new Error("This payer row is no longer accepting payments.");
       }
       if (request.expiresAt < now) {
-        throw new Error(
-          "This payer row has expired. Start a new payment check.",
-        );
+        throw new Error("This payer row has expired. Start a new payment check.");
       }
       if (
         receipt.status !== MobileMoneyReceiptStatus.AVAILABLE ||
         receipt.direction !== MobileMoneyDirection.INCOMING ||
-        receipt.assignedPaymentRequestId
+        receipt.assignedPaymentRequestId ||
+        receipt.assignedOrderId
       ) {
-        throw new Error(
-          "This receipt has already been assigned or is not selectable.",
-        );
+        throw new Error("This receipt has already been assigned or is not selectable.");
       }
-      if (
-        !receipt.transactionAt ||
-        receipt.transactionAt < start ||
-        receipt.transactionAt >= end
-      ) {
-        throw new Error(
-          "Only receipts from the current payment business day are selectable.",
-        );
+      if (!receipt.transactionAt || receipt.transactionAt < start || receipt.transactionAt >= end) {
+        throw new Error("Only receipts from the current payment business day are selectable.");
       }
       if (receipt.method !== request.method || request.method !== "GOLIS") {
-        throw new Error(
-          "This receipt does not match the payer row payment method.",
-        );
+        throw new Error("This receipt does not match the payer row payment method.");
       }
       if (!receipt.amount || !receipt.providerReference) {
         throw new Error("This receipt is missing required payment details.");
       }
-
       const alreadyPaidCents = request.payments.reduce(
         (sum, payment) => sum + cents(payment.amountPaid),
         0,
       );
-      const requestRemainingCents = Math.max(
-        0,
-        cents(request.expectedAmount) - alreadyPaidCents,
-      );
+      const requestRemainingCents = Math.max(0, cents(request.expectedAmount) - alreadyPaidCents);
       const receiptCents = cents(receipt.amount);
       if (receiptCents <= 0 || receiptCents > requestRemainingCents) {
         throw new Error(
@@ -246,7 +212,6 @@ export async function assignMobileMoneyReceipt(input: {
             ".",
         );
       }
-
       const claim = await tx.mobileMoneyReceipt.updateMany({
         where: {
           id: receipt.id,
@@ -264,7 +229,6 @@ export async function assignMobileMoneyReceipt(input: {
       if (claim.count !== 1) {
         throw new Error("Another cashier assigned this receipt first.");
       }
-
       const orders = await tx.order.findMany({
         where: { tableId: request.tableId, type: "DINE_IN", status: "OPEN" },
         orderBy: { createdAt: "asc" },
@@ -280,7 +244,6 @@ export async function assignMobileMoneyReceipt(input: {
         const orderRemainingCents = Math.max(0, cents(order.total) - paidCents);
         const allocationCents = Math.min(orderRemainingCents, unallocatedCents);
         if (!allocationCents) continue;
-
         await tx.payment.create({
           data: {
             orderId: order.id,
@@ -288,9 +251,7 @@ export async function assignMobileMoneyReceipt(input: {
             cashierName: request.cashierName,
             method: request.method,
             amountPaid: decimal(allocationCents / 100),
-            reference: [receipt.providerReference, order.id, receipt.id].join(
-              ":",
-            ),
+            reference: [receipt.providerReference, order.id, receipt.id].join(":"),
             payerName: request.payerName,
             payerPhone: request.payerPhone,
             paymentRequestId: request.id,
@@ -309,7 +270,6 @@ export async function assignMobileMoneyReceipt(input: {
       if (unallocatedCents > 0) {
         throw new Error("The receipt exceeds the table's remaining balance.");
       }
-
       const totalPaidCents = alreadyPaidCents + receiptCents;
       const fullyMatched = totalPaidCents === cents(request.expectedAmount);
       const updatedRequest = await tx.paymentRequest.update({
@@ -321,7 +281,6 @@ export async function assignMobileMoneyReceipt(input: {
           matchedAt: fullyMatched ? receipt.transactionAt : null,
         },
       });
-
       await closeSettledTableChecks(
         tx,
         orders.map((order) => order.tableCheckId),
@@ -336,7 +295,6 @@ export async function assignMobileMoneyReceipt(input: {
           data: { resolvedAt: receipt.transactionAt },
         });
       }
-
       return {
         request: updatedRequest,
         receipt: await tx.mobileMoneyReceipt.findUniqueOrThrow({
@@ -348,14 +306,16 @@ export async function assignMobileMoneyReceipt(input: {
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-      timeout: 5_000,
+      timeout: 5000,
     },
   );
 }
-
 export async function reverseMobileMoneyReceipt(input: {
   receiptId: string;
-  actor: { id: string; fullName: string };
+  actor: {
+    id: string;
+    fullName: string;
+  };
   reason: string;
   now?: Date;
 }) {
@@ -365,10 +325,7 @@ export async function reverseMobileMoneyReceipt(input: {
   }
   return prisma.$transaction(
     async (tx) => {
-      await tx.$queryRawUnsafe(
-        'SELECT "id" FROM "MobileMoneyReceipt" WHERE "id" = $1 FOR UPDATE',
-        input.receiptId,
-      );
+      await tx.$queryRaw`SELECT "id" FROM "MobileMoneyReceipt" WHERE "id" = ${input.receiptId} FOR UPDATE`;
       const receipt = await tx.mobileMoneyReceipt.findUnique({
         where: { id: input.receiptId },
         include: {
@@ -389,7 +346,6 @@ export async function reverseMobileMoneyReceipt(input: {
       ) {
         throw new Error("This receipt is not currently assigned.");
       }
-
       const tableCheckIds = [
         ...new Set(
           receipt.payments
@@ -412,38 +368,37 @@ export async function reverseMobileMoneyReceipt(input: {
           );
         }
       }
-
-      const orderIds = [
-        ...new Set(receipt.payments.map((payment) => payment.orderId)),
-      ];
+      const orderIds = [...new Set(receipt.payments.map((payment) => payment.orderId))];
       await tx.payment.deleteMany({
         where: { mobileMoneyReceiptId: receipt.id },
       });
-      for (const orderId of orderIds) {
-        const order = await tx.order.findUniqueOrThrow({
-          where: { id: orderId },
-          include: { payments: { select: { amountPaid: true } } },
-        });
-        const paidCents = order.payments.reduce(
-          (sum, payment) => sum + cents(payment.amountPaid),
-          0,
-        );
-        const fullyPaid = paidCents >= cents(order.total);
-        await tx.order.update({
-          where: { id: order.id },
-          data: {
-            status: fullyPaid ? "PAID" : "OPEN",
-            closedAt: fullyPaid ? order.closedAt : null,
-          },
-        });
-      }
+      const orders = await tx.order.findMany({
+        where: { id: { in: orderIds } },
+        include: { payments: { select: { amountPaid: true } } },
+      });
+      if (orders.length !== orderIds.length) throw new Error("A receipt order could not be found.");
+      await Promise.all(
+        orders.map((order) => {
+          const paidCents = order.payments.reduce(
+            (sum, payment) => sum + cents(payment.amountPaid),
+            0,
+          );
+          const fullyPaid = paidCents >= cents(order.total);
+          return tx.order.update({
+            where: { id: order.id },
+            data: {
+              status: fullyPaid ? "PAID" : "OPEN",
+              closedAt: fullyPaid ? order.closedAt : null,
+            },
+          });
+        }),
+      );
       if (tableCheckIds.length) {
         await tx.tableCheck.updateMany({
           where: { id: { in: tableCheckIds } },
           data: { closedAt: null },
         });
       }
-
       const remainingPayments = await tx.payment.findMany({
         where: { paymentRequestId: receipt.paymentRequest.id },
         select: { amountPaid: true },
@@ -474,7 +429,6 @@ export async function reverseMobileMoneyReceipt(input: {
         },
         data: { resolvedAt: null },
       });
-
       const available = await tx.mobileMoneyReceipt.update({
         where: { id: receipt.id },
         data: {
@@ -492,17 +446,17 @@ export async function reverseMobileMoneyReceipt(input: {
           entityType: "MobileMoneyReceipt",
           entityId: receipt.id,
           reason,
-          previousValue: auditValue({
+          previousValue: {
             status: receipt.status,
             paymentRequestId: receipt.assignedPaymentRequestId,
             assignedByUserId: receipt.assignedByUserId,
-            assignedAt: receipt.assignedAt,
+            assignedAt: receipt.assignedAt?.toISOString() ?? null,
             paymentIds: receipt.payments.map((payment) => payment.id),
-          }),
-          newValue: auditValue({
+          },
+          newValue: {
             status: available.status,
             assignedPaymentRequestId: null,
-          }),
+          },
           relatedEntityType: "PaymentRequest",
           relatedEntityId: receipt.paymentRequest.id,
         },
@@ -511,14 +465,16 @@ export async function reverseMobileMoneyReceipt(input: {
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-      timeout: 5_000,
+      timeout: 5000,
     },
   );
 }
-
 export async function reviewMobileMoneyReceipt(input: {
   receiptId: string;
-  actor: { id: string; fullName: string };
+  actor: {
+    id: string;
+    fullName: string;
+  };
   reason: string;
   direction: "INCOMING" | "OUTGOING";
   providerReference: string;
@@ -532,38 +488,24 @@ export async function reviewMobileMoneyReceipt(input: {
   const providerReference = input.providerReference.trim();
   const counterpartyLabel = input.counterpartyLabel.trim();
   const identifiers = [
-    ...new Set(
-      input.counterpartyIdentifiers
-        .map((value) => value.trim())
-        .filter(Boolean),
-    ),
+    ...new Set(input.counterpartyIdentifiers.map((value) => value.trim()).filter(Boolean)),
   ];
-  if (reason.length < 5)
-    throw new Error("Enter a review reason of at least 5 characters.");
-  if (!/^\d+$/.test(providerReference))
-    throw new Error("Enter the numeric SAHAL Tix reference.");
+  if (reason.length < 5) throw new Error("Enter a review reason of at least 5 characters.");
+  if (!/^\d+$/.test(providerReference)) throw new Error("Enter the numeric SAHAL Tix reference.");
   if (!Number.isFinite(input.amount) || input.amount <= 0)
     throw new Error("Enter a valid positive amount.");
-  if (!counterpartyLabel)
-    throw new Error("Enter the complete counterparty label.");
+  if (!counterpartyLabel) throw new Error("Enter the complete counterparty label.");
   if (Number.isNaN(input.transactionAt.getTime()))
     throw new Error("Enter a valid Nairobi transaction date and time.");
   if (!Number.isFinite(input.providerBalance) || input.providerBalance < 0)
     throw new Error("Enter a valid provider balance.");
-
   return prisma.$transaction(
     async (tx) => {
-      await tx.$queryRawUnsafe(
-        'SELECT "id" FROM "MobileMoneyReceipt" WHERE "id" = $1 FOR UPDATE',
-        input.receiptId,
-      );
+      await tx.$queryRaw`SELECT "id" FROM "MobileMoneyReceipt" WHERE "id" = ${input.receiptId} FOR UPDATE`;
       const receipt = await tx.mobileMoneyReceipt.findUnique({
         where: { id: input.receiptId },
       });
-      if (
-        !receipt ||
-        receipt.status !== MobileMoneyReceiptStatus.NEEDS_REVIEW
-      ) {
+      if (!receipt || receipt.status !== MobileMoneyReceiptStatus.NEEDS_REVIEW) {
         throw new Error("This receipt is no longer waiting for review.");
       }
       const nextStatus =
@@ -594,29 +536,29 @@ export async function reviewMobileMoneyReceipt(input: {
           entityType: "MobileMoneyReceipt",
           entityId: receipt.id,
           reason,
-          previousValue: auditValue({
+          previousValue: {
             status: receipt.status,
             direction: receipt.direction,
             parseError: receipt.parseError,
             rawMessage: receipt.rawMessage,
-          }),
-          newValue: auditValue({
+          },
+          newValue: {
             status: updated.status,
             direction: updated.direction,
             providerReference: updated.providerReference,
-            amount: updated.amount,
+            amount: updated.amount?.toJSON() ?? null,
             counterpartyLabel: updated.counterpartyLabel,
             counterpartyIdentifiers: updated.counterpartyIdentifiers,
-            transactionAt: updated.transactionAt,
-            providerBalance: updated.providerBalance,
-          }),
+            transactionAt: updated.transactionAt?.toISOString() ?? null,
+            providerBalance: updated.providerBalance?.toJSON() ?? null,
+          },
         },
       });
       return updated;
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-      timeout: 5_000,
+      timeout: 5000,
     },
   );
 }
