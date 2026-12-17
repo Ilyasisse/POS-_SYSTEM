@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    // Generated VS Code modernization hooks are local tooling artifacts.
+    ".github/modernize/.runtime/**",
     ".worktrees/**",
     "out/**",
     "build/**",
