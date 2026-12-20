@@ -1,5 +1,6 @@
 "use server";
 
+import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -7,17 +8,24 @@ import { sendInventoryAlerts, setSupplyInventoryLevel } from "@/lib/inventory/in
 import { prisma } from "@/lib/prisma";
 import {
   supplyDisplayQuantity,
-  supplyInputQuantity,
+  supplyWithdrawalQuantity,
   supplyStockUnit,
 } from "@/lib/inventory/supply-units";
 import { getPostHogClient } from "@/lib/posthog-server";
 
 import { inventoryMovementDate } from "@/lib/inventory/movement-date";
-import { configureInventoryCafeteria, InventoryAccessError } from "@/lib/inventory/cafeteria-context";
+import {
+  configureInventoryCafeteria,
+  InventoryAccessError,
+} from "@/lib/inventory/cafeteria-context";
 
-type TakeSupplyResult =
-  | { ok: true; email: "sent" | "failed" | "skipped" | "none" }
-  | { ok: false; error: string; field?: "quantity" | "movementDate" };
+export type TakeSupplyResult =
+  | {
+      ok: true;
+      email: "sent" | "failed" | "skipped" | "none";
+      confirmed: { name: string; quantity: string; unit: string };
+    }
+  | { ok: false; error: string; field?: "quantity" | "movementDate"; uncertain?: true };
 
 function getString(formData: FormData, key: string) {
   return String(formData.get(key) || "").trim();
@@ -29,6 +37,13 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
   });
   const supplyId = getString(formData, "supplyId");
   const note = getString(formData, "note");
+  const movementId = formData.has("movementId") ? getString(formData, "movementId") : undefined;
+  if (
+    movementId !== undefined &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(movementId)
+  ) {
+    return { ok: false, error: "Invalid withdrawal confirmation." };
+  }
 
   if (!supplyId) {
     return { ok: false, error: "Select a supply first." };
@@ -48,6 +63,7 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
         const supply = await tx.inventorySupply.findUnique({
           where: { id: supplyId },
           select: {
+            name: true,
             stockQty: true,
             lowStockThreshold: true,
             isActive: true,
@@ -61,6 +77,18 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
         }
         if (!supply.canonicalUnit) {
           return { ok: false, error: "Ask an admin to configure the supply's unit." } as const;
+        }
+        if (
+          movementId &&
+          (await tx.inventoryMovement.findFirst({
+            where: { id: movementId, supplyId },
+            select: { id: true },
+          }))
+        ) {
+          return {
+            ok: false,
+            error: "This withdrawal was already recorded. Check Recent withdrawals.",
+          } as const;
         }
         const stockUnit = supplyStockUnit(supply);
         const unitToken = formData.get("stockUnit");
@@ -78,9 +106,11 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
             : stockUnit;
         let quantity;
         try {
-          quantity = supplyInputQuantity(getString(formData, "quantity"), inputUnit.factor, {
-            positive: true,
-          });
+          quantity = supplyWithdrawalQuantity(
+            getString(formData, "quantity"),
+            inputUnit,
+            supply.canonicalUnit,
+          );
         } catch (error) {
           return {
             ok: false,
@@ -104,6 +134,11 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
         return {
           ok: true as const,
           quantity,
+          confirmed: {
+            name: supply.name,
+            quantity: supplyDisplayQuantity(quantity, stockUnit.factor),
+            unit: stockUnit.label,
+          },
           alerts: await setSupplyInventoryLevel(
             tx,
             supplyId,
@@ -113,6 +148,7 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
             note || "Taken from inventory page",
             user.id,
             occurredAt,
+            movementId,
           ),
         };
       },
@@ -120,8 +156,24 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
     );
   } catch (error) {
     if (error instanceof InventoryAccessError) return { ok: false, error: error.message };
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002" && movementId)
+        return {
+          ok: false,
+          error: "This confirmation was already used. Check Recent withdrawals.",
+        };
+      if (error.code === "P2034")
+        return {
+          ok: false,
+          error: "Stock changed while saving. Check the current balance before confirming again.",
+        };
+    }
     console.error("Failed to record supply withdrawal:", error);
-    return { ok: false, error: "Could not record the withdrawal. Try again." };
+    return {
+      ok: false,
+      uncertain: true,
+      error: "Could not confirm the withdrawal. Check Recent withdrawals before trying again.",
+    };
   }
 
   if (!result.ok) return result;
@@ -152,8 +204,8 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
     console.error("Failed to track supply withdrawal:", error);
   }
 
-  if (!email) return { ok: true, email: "failed" };
-  if (email.attempted === 0) return { ok: true, email: "none" };
-  if (email.sent > 0) return { ok: true, email: "sent" };
-  return { ok: true, email: email.skipped ? "skipped" : "failed" };
+  if (!email) return { ok: true, email: "failed", confirmed: result.confirmed };
+  if (email.attempted === 0) return { ok: true, email: "none", confirmed: result.confirmed };
+  if (email.sent > 0) return { ok: true, email: "sent", confirmed: result.confirmed };
+  return { ok: true, email: email.skipped ? "skipped" : "failed", confirmed: result.confirmed };
 }

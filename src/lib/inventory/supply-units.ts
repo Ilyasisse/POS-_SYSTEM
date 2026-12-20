@@ -43,8 +43,7 @@ export function supplyDisplayQuantity(value: Prisma.Decimal, factor: Prisma.Deci
 export function supplyQuantityLabel(value: string, unit: string) {
   const quantity = new Prisma.Decimal(value);
   const mapping = classifyLegacyUnit(unit);
-  if (mapping.canonicalUnit !== "GRAM")
-    return [quantity.toFixed(), unit].filter(Boolean).join(" ");
+  if (mapping.canonicalUnit !== "GRAM") return [quantity.toFixed(), unit].filter(Boolean).join(" ");
 
   const grams = quantity.abs().mul(mapping.factor);
   const kilograms = grams.div(1000).floor();
@@ -84,6 +83,17 @@ export function supplyInputQuantity(
     throw new Error(field + " supports up to " + decimalPlaces + " decimal places in this unit.");
   }
   return canonical;
+}
+
+export function supplyWithdrawalQuantity(
+  value: string,
+  { factor }: { factor: Prisma.Decimal },
+  canonicalUnit: CanonicalUnit,
+) {
+  const quantity = supplyInputQuantity(value, factor, { positive: true });
+  if (canonicalUnit === "PIECE" && !quantity.isInteger())
+    throw new Error("Enter a whole quantity for this counted supply.");
+  return quantity;
 }
 
 export function supplyMovementDisplay({

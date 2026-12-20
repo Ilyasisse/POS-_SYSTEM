@@ -5,6 +5,11 @@ import { prisma } from "@/lib/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 import { supplyDisplayQuantity, supplyStockUnit } from "@/lib/inventory/supply-units";
+import {
+  configureInventoryCafeteria,
+  InventoryAccessError,
+} from "@/lib/inventory/cafeteria-context";
+import SupplyPhotoForm from "./SupplyPhotoForm";
 import SupplyDetailsForm from "./SupplyDetailsForm";
 
 export default async function SupplyDetailsPage({
@@ -12,9 +17,17 @@ export default async function SupplyDetailsPage({
 }: {
   params: Promise<{ supplyId: string }>;
 }) {
-  await requirePermission(PERMISSIONS.INVENTORY_MANAGE);
+  const user = await requirePermission(PERMISSIONS.INVENTORY_MANAGE);
   const { supplyId } = await params;
-  const supply = await prisma.inventorySupply.findUnique({ where: { id: supplyId } });
+  const supply = await prisma
+    .$transaction(async (tx) => {
+      await configureInventoryCafeteria(tx, user.id, supplyId);
+      return tx.inventorySupply.findUnique({ where: { id: supplyId } });
+    })
+    .catch((error) => {
+      if (error instanceof InventoryAccessError) notFound();
+      throw error;
+    });
   if (!supply?.isActive) notFound();
   const stockUnit = supplyStockUnit(supply);
   return (
@@ -22,6 +35,11 @@ export default async function SupplyDetailsPage({
       <Link href="/admin/inventory" className="text-sm underline">
         Back to inventory
       </Link>
+      <SupplyPhotoForm
+        key={supply.imageKey ?? "none"}
+        supplyId={supply.id}
+        imageKey={supply.imageKey}
+      />
       <SupplyDetailsForm
         key={supply.updatedAt.toISOString()}
         supply={{

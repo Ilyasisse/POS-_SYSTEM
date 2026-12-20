@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import InventoryDateSelector from "@/components/inventory/InventoryDateSelector";
 import { inventoryDateRange } from "@/lib/inventory/movement-date";
@@ -15,6 +16,8 @@ import {
 import { prisma } from "@/lib/prisma";
 import { takeSupplyInventory } from "./actions";
 import InventorySupplyPicker from "./InventorySupplyPicker";
+import MobileInventory from "./MobileInventory";
+import { configureSupplyCreationCafeteria } from "@/lib/inventory/cafeteria-context";
 
 type StatusSummary = {
   ok: number;
@@ -32,61 +35,113 @@ function addStatus(summary: StatusSummary, status: "OK" | "LOW" | "OUT") {
   }
 }
 
-export default async function InventoryPage({ searchParams }: {
+export default async function InventoryPage({
+  searchParams,
+}: {
   searchParams?: Promise<{ date?: string }>;
 }) {
   const selectedDate = resolveSupplyDateKey((await searchParams)?.date);
   const today = getTodaySupplyDateKey();
   const dateRange = inventoryDateRange(selectedDate);
 
-  const [user, [supplies, takenMovements, takenCount]] = await Promise.all([
-    requirePermission(PERMISSIONS.INVENTORY_VIEW, {
-      stations: ["CABITAAN"],
-    }),
-    Promise.all([
-      prisma.inventorySupply.findMany({
-        where: {
-          isActive: true,
-        },
-        orderBy: [{ stockQty: "asc" }, { name: "asc" }],
-      }),
-      prisma.inventoryMovement.findMany({
-        where: {
-          itemType: "Supply",
-          supplyId: {
-            not: null,
-          },
-          delta: {
-            lt: 0,
-          },
-          occurredAt: dateRange,
-          reason: "TAKEN",
-        },
-        include: { supply: { select: { unit: true } } },
-        take: 12,
-        orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
-      }),
-      prisma.inventoryMovement.count({ where: {
-        itemType: "Supply", supplyId: { not: null }, delta: { lt: 0 },
-        reason: "TAKEN", occurredAt: dateRange,
-      } }),
-    ]),
-  ]);
+  const user = await requirePermission(PERMISSIONS.INVENTORY_VIEW, { stations: ["CABITAAN"] });
+  const canTake = hasPermission(user, PERMISSIONS.INVENTORY_MANAGE);
+  const [supplies, takenMovements, takenCount] = await prisma.$transaction(
+    async (tx) => {
+      const cafeteriaId = await configureSupplyCreationCafeteria(tx, user.id);
+      const movementWhere: Prisma.InventoryMovementWhereInput = {
+        itemType: "Supply",
+        delta: { lt: 0 },
+        occurredAt: dateRange,
+        reason: "TAKEN",
+      };
+      let supplyScope: Prisma.InventorySupplyWhereInput = {};
+      if (cafeteriaId) {
+        const owned = await tx.$queryRaw<{ id: string }[]>`
+        SELECT supply.id FROM public."InventorySupply" supply
+        WHERE to_jsonb(supply)->>'cafeteriaId' = ${cafeteriaId}
+      `;
+        const ids = owned.map(({ id }) => id);
+        supplyScope = { id: { in: ids } };
 
+        const unlinked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT movement.id FROM public."InventoryMovement" movement
+        WHERE movement."supplyId" IS NULL
+          AND movement."occurredAt" >= ${dateRange.gte}
+          AND movement."occurredAt" < ${dateRange.lt}
+          AND to_jsonb(movement)->>'cafeteriaId' = ${cafeteriaId}
+      `;
+        movementWhere.OR = [
+          { supplyId: { in: ids } },
+          { id: { in: unlinked.map(({ id }) => id) } },
+        ];
+      }
+      return Promise.all([
+        tx.inventorySupply.findMany({
+          where: { ...supplyScope, isActive: true },
+          orderBy: [{ stockQty: "asc" }, { name: "asc" }],
+        }),
+        tx.inventoryMovement.findMany({
+          where: movementWhere,
+          include: { supply: { select: { unit: true, imageKey: true } } },
+          take: 12,
+          orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
+        }),
+        tx.inventoryMovement.count({ where: movementWhere }),
+      ]);
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
+
+  const catalog = supplies.map((supply) => {
+    const stockUnit = supplyStockUnit(supply);
+    const quantity = supplyDisplayQuantity(supply.stockQty, stockUnit.factor);
+    return {
+      id: supply.id,
+      name: supply.name,
+      unit: stockUnit.label,
+      stockUnit: stockUnit.token,
+      step: supply.canonicalUnit === "PIECE" ? "1" : stockUnit.step,
+      stockQty: quantity,
+      stockQtyLabel: quantity + " " + stockUnit.label,
+      status: getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold),
+      hasUnitMapping: supply.canonicalUnit !== null,
+      canonicalUnit: supply.canonicalUnit,
+      factor: stockUnit.factor.toFixed(),
+      stockCanonical: supply.stockQty.toFixed(),
+      imageKey: supply.imageKey,
+    };
+  });
+  const movements = takenMovements.map((movement) => {
+    const display = supplyMovementDisplay(movement);
+    return {
+      id: movement.id,
+      supplyId: movement.supplyId,
+      imageKey: movement.supply?.imageKey ?? null,
+      name: display.name,
+      quantityLabel: [display.quantity.replace(/^-/, "−"), display.unit].filter(Boolean).join(" "),
+      occurredAt: movement.occurredAt.toISOString(),
+      timeLabel: movement.occurredAt.toLocaleString("en-GB", {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Africa/Nairobi",
+      }),
+      note: movement.note,
+    };
+  });
   const summary = supplies.reduce<StatusSummary>(
     (accumulator, supply) => {
-      addStatus(
-        accumulator,
-        getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold),
-      );
+      addStatus(accumulator, getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold));
       return accumulator;
     },
     { ok: 0, low: 0, out: 0 },
   );
 
-  return (
+  const desktop = (
     <main
-      className="text-foreground min-h-dvh bg-[linear-gradient(180deg,#f4eadb_0%,#fffaf3_34%,#e7d1b1_100%)] dark:bg-[linear-gradient(180deg,var(--background)_0%,var(--card)_45%,var(--background)_100%)]"
+      className="text-foreground hidden min-h-dvh bg-[linear-gradient(180deg,#f4eadb_0%,#fffaf3_34%,#e7d1b1_100%)] lg:block dark:bg-[linear-gradient(180deg,var(--background)_0%,var(--card)_45%,var(--background)_100%)]"
       style={{ fontFamily: bodyFont }}
     >
       <div className="mx-auto w-full max-w-7xl space-y-4 px-3 py-3 pb-28 sm:px-5 sm:py-5 sm:pb-28 lg:px-8 lg:py-6">
@@ -112,7 +167,11 @@ export default async function InventoryPage({ searchParams }: {
           </Link>
         </header>
 
-        <InventoryDateSelector key={`date-selector:${selectedDate}`} date={selectedDate} today={today} />
+        <InventoryDateSelector
+          key={`date-selector:${selectedDate}`}
+          date={selectedDate}
+          today={today}
+        />
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="border-border bg-card rounded-2xl border p-4 shadow-lg">
@@ -149,25 +208,20 @@ export default async function InventoryPage({ searchParams }: {
           key={`supply-picker:${selectedDate}`}
           movementDate={selectedDate}
           takeSupply={takeSupplyInventory}
-          canTake={hasPermission(user, PERMISSIONS.INVENTORY_MANAGE)}
-          supplies={supplies.map((supply) => {
-            const stockUnit = supplyStockUnit(supply);
-            const stockQty = supplyDisplayQuantity(supply.stockQty, stockUnit.factor);
-            return {
-              id: supply.id,
-              name: supply.name,
-              unit: stockUnit.label,
-              stockUnit: stockUnit.token,
-              step: stockUnit.step,
+          canTake={canTake}
+          supplies={catalog.map(
+            ({ id, name, unit, stockUnit, step, stockQty, status, hasUnitMapping }) => ({
+              id,
+              name,
+              unit,
+              stockUnit,
+              step,
               stockQty,
-              stockQtyLabel: supplyQuantityLabel(stockQty, stockUnit.label),
-              status: getInventoryAlertStatus(
-                supply.stockQty,
-                supply.lowStockThreshold,
-              ),
-              hasUnitMapping: supply.canonicalUnit !== null,
-            };
-          })}
+              status,
+              hasUnitMapping,
+              stockQtyLabel: supplyQuantityLabel(stockQty, unit),
+            }),
+          )}
         />
 
         <section className="border-border bg-card/88 rounded-3xl border p-4 shadow-[0_22px_65px_rgba(44,28,17,0.12)] sm:p-5">
@@ -220,5 +274,19 @@ export default async function InventoryPage({ searchParams }: {
         </section>
       </div>
     </main>
+  );
+
+  return (
+    <>
+      <MobileInventory
+        supplies={catalog}
+        movements={movements}
+        canTake={canTake}
+        date={selectedDate}
+        today={today}
+        takeSupply={takeSupplyInventory}
+      />
+      {desktop}
+    </>
   );
 }

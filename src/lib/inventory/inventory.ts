@@ -556,6 +556,7 @@ export async function setSupplyInventoryLevel(
   note?: string,
   actorUserId?: string | null,
   occurredAt = new Date(),
+  movementId?: string,
 ) {
   const supply = await tx.inventorySupply.findUnique({
     where: { id: supplyId },
@@ -623,6 +624,7 @@ export async function setSupplyInventoryLevel(
     });
     await tx.inventoryMovement.create({
       data: {
+        ...(movementId && { id: movementId }),
         supplyId: supply.id,
         occurredAt,
         itemName: `${supply.name} (${supply.unit})`,

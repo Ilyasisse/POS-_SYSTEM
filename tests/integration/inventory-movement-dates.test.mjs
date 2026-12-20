@@ -44,7 +44,12 @@ const migration = readFileSync(
 const value = (v) =>
   v instanceof Prisma.Decimal ? v.toString() : v instanceof Date ? v.toISOString() : v;
 
-async function fixture({ omitContext = false, failMovement = false, actorId = "staff" } = {}) {
+async function fixture({
+  omitContext = false,
+  failMovement = false,
+  failEmail = false,
+  actorId = "staff",
+} = {}) {
   const db = new PGlite();
   await db.exec(`
     CREATE TABLE "Staff" (id text PRIMARY KEY, "cafeteriaId" text NOT NULL);
@@ -142,7 +147,16 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
         updateMany: update,
       },
       stockEvent: { create: insert("StockEvent") },
-      inventoryMovement: { create: insert("InventoryMovement") },
+      inventoryMovement: {
+        create: insert("InventoryMovement"),
+        findFirst: async ({ where }) =>
+          (
+            await conn.query(
+              'SELECT id FROM "InventoryMovement" WHERE id = $1 AND "supplyId" = $2',
+              [where.id, where.supplyId],
+            )
+          ).rows[0] ?? null,
+      },
       auditLog: { create: insert("AuditLog") },
     };
   }
@@ -166,14 +180,21 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
   const dependencies = {
     "@prisma/client": client,
     "@/lib/prisma": { prisma },
-    "next/cache": { revalidatePath(path) { refreshedPaths.push(path); } },
+    "next/cache": {
+      revalidatePath(path) {
+        refreshedPaths.push(path);
+      },
+    },
     "@/lib/auth/permissions": { PERMISSIONS: { INVENTORY_MANAGE: "manage" } },
     "@/lib/auth/require-permission": {
       requirePermission: async () => ({ id: actorId, role: "ADMIN" }),
     },
     "@/lib/inventory/inventory": {
       ...inventory,
-      sendInventoryAlerts: async () => ({ attempted: 0 }),
+      sendInventoryAlerts: async () => {
+        if (failEmail) throw new Error("forced email failure");
+        return { attempted: 0 };
+      },
     },
     "@/lib/inventory/supply-units": units,
     "@/lib/inventory/inventory-domain": domain,
@@ -190,7 +211,9 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
   return {
     db,
     refreshedPaths,
-    setActor(id) { actorId = id; },
+    setActor(id) {
+      actorId = id;
+    },
     ...load("src/app/inventory/actions.ts", dependencies),
     ...load("src/app/admin/(operations)/inventory/actions.ts", dependencies),
   };
@@ -348,13 +371,19 @@ test("date-only entries use Nairobi noon; today and older clients retain the act
 });
 
 function newSupplyForm(overrides = {}) {
-  return form({ name: "Sugar", unit: "kg", stockQty: "1.25", lowStockThreshold: "0.5", ...overrides });
+  return form({
+    name: "Sugar",
+    unit: "kg",
+    stockQty: "1.25",
+    lowStockThreshold: "0.5",
+    ...overrides,
+  });
 }
 
 async function assertNoCafeteriaContext(db) {
-  const { setting } = (await db.query(
-    `SELECT current_setting('app.cafeteria_id', true) AS setting`,
-  )).rows[0];
+  const { setting } = (
+    await db.query(`SELECT current_setting('app.cafeteria_id', true) AS setting`)
+  ).rows[0];
   assert.ok(!setting, "cafeteria context must not outlive its transaction");
 }
 
@@ -362,7 +391,10 @@ test("supply creation reproduces the missing cafeteria error when context is omi
   const f = await fixture({ omitContext: true });
   try {
     assert.equal((await f.createSupply(newSupplyForm())).ok, false);
-    assert.equal((await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count, 2);
+    assert.equal(
+      (await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count,
+      2,
+    );
     assert.deepEqual(f.refreshedPaths, []);
     await assertNoCafeteriaContext(f.db);
   } finally {
@@ -374,19 +406,33 @@ test("supply creation uses staff ownership and converts quantities before refres
   const f = await fixture();
   try {
     assert.equal((await f.createSupply(newSupplyForm({ cafeteriaId: "cafe-b" }))).ok, true);
-    const row = (await f.db.query(`SELECT "cafeteriaId", "stockQty"::text AS stock,
+    const row = (
+      await f.db.query(`SELECT "cafeteriaId", "stockQty"::text AS stock,
       "lowStockThreshold"::text AS threshold, "canonicalUnit", "quantityCoverage", "isActive",
-      "inventoryAlertStatus" FROM "InventorySupply" WHERE name='Sugar'`)).rows[0];
+      "inventoryAlertStatus" FROM "InventorySupply" WHERE name='Sugar'`)
+    ).rows[0];
     assert.deepEqual(row, {
-      cafeteriaId: "cafe-a", stock: "1250.000000", threshold: "500.000000",
-      canonicalUnit: "GRAM", quantityCoverage: "COMPLETE", isActive: true, inventoryAlertStatus: "OK",
+      cafeteriaId: "cafe-a",
+      stock: "1250.000000",
+      threshold: "500.000000",
+      canonicalUnit: "GRAM",
+      quantityCoverage: "COMPLETE",
+      isActive: true,
+      inventoryAlertStatus: "OK",
     });
     assert.deepEqual(f.refreshedPaths, ["/admin/inventory", "/inventory"]);
     await assertNoCafeteriaContext(f.db);
 
     f.setActor("other-staff");
-    assert.equal((await f.createSupply(newSupplyForm({ name: "Salt", cafeteriaId: "cafe-a" }))).ok, true);
-    assert.equal((await f.db.query(`SELECT "cafeteriaId" FROM "InventorySupply" WHERE name='Salt'`)).rows[0].cafeteriaId, "cafe-b");
+    assert.equal(
+      (await f.createSupply(newSupplyForm({ name: "Salt", cafeteriaId: "cafe-a" }))).ok,
+      true,
+    );
+    assert.equal(
+      (await f.db.query(`SELECT "cafeteriaId" FROM "InventorySupply" WHERE name='Salt'`)).rows[0]
+        .cafeteriaId,
+      "cafe-b",
+    );
     await assertNoCafeteriaContext(f.db);
   } finally {
     await f.db.close();
@@ -408,7 +454,10 @@ test("supply creation rejects missing staff and missing cafeteria ownership", as
       assert.equal(result.ok, false);
       assert.match(result.error, /cafeteria/i);
     }
-    assert.equal((await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count, 2);
+    assert.equal(
+      (await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count,
+      2,
+    );
     assert.deepEqual(f.refreshedPaths, []);
     await assertNoCafeteriaContext(f.db);
   } finally {
@@ -422,7 +471,14 @@ test("supply creation supports the original schema without cafeteria columns", a
     for (const table of ["Staff", "InventorySupply", "StockEvent", "InventoryMovement", "AuditLog"])
       await f.db.exec(`ALTER TABLE "${table}" DROP COLUMN "cafeteriaId"`);
     assert.equal((await f.createSupply(newSupplyForm())).ok, true);
-    assert.equal((await f.db.query(`SELECT "stockQty"::text AS stock FROM "InventorySupply" WHERE name='Sugar'`)).rows[0].stock, "1250.000000");
+    assert.equal(
+      (
+        await f.db.query(
+          `SELECT "stockQty"::text AS stock FROM "InventorySupply" WHERE name='Sugar'`,
+        )
+      ).rows[0].stock,
+      "1250.000000",
+    );
     await assertNoCafeteriaContext(f.db);
   } finally {
     await f.db.close();
@@ -443,9 +499,23 @@ test("supply creation preserves validation, zero defaults, counted units, and du
       assert.equal(result.field, field);
     }
     assert.deepEqual(f.refreshedPaths, []);
-    assert.equal((await f.createSupply(newSupplyForm({ unit: "carton", countAsEntered: "yes", stockQty: "", lowStockThreshold: "" }))).ok, true);
-    const row = (await f.db.query(`SELECT "stockQty"::text AS stock, "lowStockThreshold"::text AS threshold,
-      "canonicalUnit" FROM "InventorySupply" WHERE name='Sugar'`)).rows[0];
+    assert.equal(
+      (
+        await f.createSupply(
+          newSupplyForm({
+            unit: "carton",
+            countAsEntered: "yes",
+            stockQty: "",
+            lowStockThreshold: "",
+          }),
+        )
+      ).ok,
+      true,
+    );
+    const row = (
+      await f.db.query(`SELECT "stockQty"::text AS stock, "lowStockThreshold"::text AS threshold,
+      "canonicalUnit" FROM "InventorySupply" WHERE name='Sugar'`)
+    ).rows[0];
     assert.deepEqual(row, { stock: "0.000000", threshold: "0.000000", canonicalUnit: "PIECE" });
     const result = await f.createSupply(newSupplyForm({ name: "Flour" }));
     assert.equal(result.ok, false);
@@ -461,14 +531,77 @@ test("supply creation preserves validation, zero defaults, counted units, and du
 test("a failed supply insert rolls back cafeteria context and allows a clean retry", async () => {
   const f = await fixture();
   try {
-    await f.db.exec(`ALTER TABLE "InventorySupply" ADD CONSTRAINT reject_sugar CHECK (name <> 'Sugar')`);
+    await f.db.exec(
+      `ALTER TABLE "InventorySupply" ADD CONSTRAINT reject_sugar CHECK (name <> 'Sugar')`,
+    );
     assert.equal((await f.createSupply(newSupplyForm())).ok, false);
-    assert.equal((await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count, 2);
+    assert.equal(
+      (await f.db.query('SELECT count(*)::int AS count FROM "InventorySupply"')).rows[0].count,
+      2,
+    );
     assert.deepEqual(f.refreshedPaths, []);
     await assertNoCafeteriaContext(f.db);
     await f.db.exec('ALTER TABLE "InventorySupply" DROP CONSTRAINT reject_sugar');
     assert.equal((await f.createSupply(newSupplyForm())).ok, true);
     await assertNoCafeteriaContext(f.db);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("a confirmation ID can deduct stock only once, even when submitted concurrently", async () => {
+  const f = await fixture({ failEmail: true });
+  try {
+    const movementId = "6f03e126-fe02-4ceb-95ae-f77827c05095";
+    const results = await Promise.all([
+      f.takeSupplyInventory(form({ movementId })),
+      f.takeSupplyInventory(form({ movementId })),
+    ]);
+    const [confirmed] = results.filter((result) => result.ok);
+    assert.equal(results.filter((result) => result.ok).length, 1);
+    assert.equal(confirmed.email, "failed");
+    assert.equal(confirmed.confirmed.name, "Flour");
+    assert.equal(confirmed.confirmed.quantity, "0.5");
+    assert.equal(confirmed.confirmed.unit, "kg");
+    assert.deepEqual(await balances(f.db), { stock: "2500.000000", events: 1, movements: 1 });
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("staff withdrawals reject fractional counted units and retain a legacy remainder", async () => {
+  const f = await fixture();
+  try {
+    await f.db.query(
+      `UPDATE "InventorySupply" SET "stockQty" = 2.5, unit = 'box', "canonicalUnit" = 'PIECE' WHERE id = 'flour'`,
+    );
+    const stockUnit = units.supplyStockUnit({ unit: "box", canonicalUnit: "PIECE" }).token;
+    for (const quantity of ["0.5", "2.5", "3", "", "NaN", "-1", "0"]) {
+      assert.equal((await f.takeSupplyInventory(form({ stockUnit, quantity }))).ok, false);
+      assert.deepEqual(await balances(f.db), { stock: "2.500000", events: 0, movements: 0 });
+    }
+    assert.equal((await f.takeSupplyInventory(form({ stockUnit, quantity: "2" }))).ok, true);
+    assert.deepEqual(await balances(f.db), { stock: "0.500000", events: 1, movements: 1 });
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("the photo migration leaves existing stock and photos optional", async () => {
+  const f = await fixture();
+  try {
+    await f.db.exec(
+      readFileSync(
+        "prisma/migrations/20261220090000_add_inventory_supply_photo/migration.sql",
+        "utf8",
+      ),
+    );
+    assert.deepEqual(await balances(f.db), { stock: "3000.000000", events: 0, movements: 0 });
+    assert.equal(
+      (await f.db.query(`SELECT "imageKey" FROM "InventorySupply" WHERE id='flour'`)).rows[0]
+        .imageKey,
+      null,
+    );
   } finally {
     await f.db.close();
   }

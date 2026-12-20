@@ -34,9 +34,7 @@ export async function configureSupplyCreationCafeteria(
   tx: Prisma.TransactionClient,
   actorId: string,
 ) {
-  const [staff] = await tx.$queryRaw<
-    { hasCafeteria: boolean; cafeteriaId: string | null }[]
-  >`
+  const [staff] = await tx.$queryRaw<{ hasCafeteria: boolean; cafeteriaId: string | null }[]>`
     SELECT to_jsonb(staff) ? 'cafeteriaId' AS "hasCafeteria",
            to_jsonb(staff)->>'cafeteriaId' AS "cafeteriaId"
     FROM public."Staff" staff
@@ -45,8 +43,11 @@ export async function configureSupplyCreationCafeteria(
   if (!staff)
     throw new InventoryAccessError("Your staff account is no longer available. Sign in again.");
   // Older single-cafeteria databases have no ownership column.
-  if (!staff.hasCafeteria) return;
+  if (!staff.hasCafeteria) return null;
   if (!staff.cafeteriaId)
-    throw new InventoryAccessError("Your staff account has no cafeteria assigned. Contact an administrator.");
+    throw new InventoryAccessError(
+      "Your staff account has no cafeteria assigned. Contact an administrator.",
+    );
   await tx.$queryRaw`SELECT set_config('app.cafeteria_id', ${staff.cafeteriaId}, true)`;
+  return staff.cafeteriaId;
 }
