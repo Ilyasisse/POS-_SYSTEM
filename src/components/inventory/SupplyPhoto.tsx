@@ -1,7 +1,7 @@
 "use client";
 
 import { Package } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   isSupplyPhotoVersion,
   supplyPhotoUrl,
@@ -23,9 +23,12 @@ export default function SupplyPhoto({
   eager?: boolean;
 }) {
   return (
-    <div className={cn("bg-muted relative aspect-[4/3] overflow-hidden", className)}>
+    <span
+      data-supply-photo
+      className={cn("bg-muted relative block aspect-[4/3] overflow-hidden", className)}
+    >
       <Photo key={imageKey} supplyId={supplyId} imageKey={imageKey} sizes={sizes} eager={eager} />
-    </div>
+    </span>
   );
 }
 
@@ -40,31 +43,41 @@ function Photo({
   sizes: string;
   eager: boolean;
 }) {
-  const [failed, setFailed] = useState(false);
-  if (!supplyId || !isSupplyPhotoVersion(imageKey) || failed) {
-    return (
-      <span className="text-muted-foreground absolute inset-0 flex items-center justify-center">
-        <Package aria-hidden="true" className="size-1/3 max-h-10 max-w-10" />
-        <span className="sr-only">Photo unavailable</span>
-      </span>
-    );
-  }
+  const [state, setState] = useState<"loading" | "ready" | "unavailable">("loading");
+  const showImage = supplyId && isSupplyPhotoVersion(imageKey) && state !== "unavailable";
+  const checkCachedImage = useCallback((image: HTMLImageElement | null) => {
+    if (image?.complete) setState(image.naturalWidth ? "ready" : "unavailable");
+  }, []);
 
-  // These variants are already optimized. The browser sends the session cookie
-  // directly to the authenticated route when selecting a responsive source.
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={supplyPhotoUrl(supplyId, imageKey, 384)}
-      srcSet={supplyPhotoWidths
-        .map((width) => supplyPhotoUrl(supplyId, imageKey, width) + " " + width + "w")
-        .join(", ")}
-      sizes={sizes}
-      alt=""
-      loading={eager ? "eager" : "lazy"}
-      decoding="async"
-      className="absolute inset-0 size-full object-cover"
-      onError={() => setFailed(true)}
-    />
+    <>
+      {state !== "ready" && (
+        <span className="text-muted-foreground absolute inset-0 flex items-center justify-center">
+          <Package aria-hidden="true" className="size-1/3 max-h-10 max-w-10" />
+          {!showImage && <span className="sr-only">Photo unavailable</span>}
+        </span>
+      )}
+      {/* The browser sends the session cookie when selecting an already optimized variant. */}
+      {showImage && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          ref={checkCachedImage}
+          src={supplyPhotoUrl(supplyId, imageKey, 384)}
+          srcSet={supplyPhotoWidths
+            .map((width) => supplyPhotoUrl(supplyId, imageKey, width) + " " + width + "w")
+            .join(", ")}
+          sizes={sizes}
+          alt=""
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          className={cn(
+            "absolute inset-0 size-full object-cover",
+            state !== "ready" && "opacity-0",
+          )}
+          onLoad={() => setState("ready")}
+          onError={() => setState("unavailable")}
+        />
+      )}
+    </>
   );
 }

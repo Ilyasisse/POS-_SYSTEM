@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { ReactNode } from "react";
 
 import StaffShell from "@/components/staff/layout/StaffShell";
@@ -8,9 +9,7 @@ type InventoryLayoutProps = {
   children: ReactNode;
 };
 
-export default async function InventoryLayout({
-  children,
-}: InventoryLayoutProps) {
+export default async function InventoryLayout({ children }: InventoryLayoutProps) {
   const currentUser = await requirePermission(PERMISSIONS.INVENTORY_VIEW, {
     stations: ["CABITAAN"],
   });
@@ -25,6 +24,18 @@ export default async function InventoryLayout({
       }}
       workspaceLabel="Inventory"
       workspaceDescription="Cabitaan supply use"
+      mobileWorkspace={
+        <div className="flex items-center gap-2 text-sm font-semibold">
+          <Image
+            src="/newer_logo.png"
+            width={32}
+            height={32}
+            alt=""
+            className="size-8 rounded-md object-contain"
+          />
+          Mash Allah Cafe
+        </div>
+      }
     >
       {children}
     </StaffShell>

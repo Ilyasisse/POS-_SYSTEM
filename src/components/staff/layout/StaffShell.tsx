@@ -20,6 +20,7 @@ export type StaffShellProps = {
   navigationScope?: StaffNavigationScope;
   workspaceLabel: string;
   workspaceDescription?: string;
+  mobileWorkspace?: ReactNode;
   tone?: "light" | "dark";
   searchSlot?: ReactNode;
   headerActions?: ReactNode;
@@ -27,19 +28,12 @@ export type StaffShellProps = {
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state";
 
-function getDefaultSidebarOpen(
-  cookieStore: Awaited<ReturnType<typeof cookies>>,
-) {
+function getDefaultSidebarOpen(cookieStore: Awaited<ReturnType<typeof cookies>>) {
   return cookieStore.get(SIDEBAR_COOKIE_NAME)?.value !== "false";
 }
 
 export default async function StaffShell(props: StaffShellProps) {
   const cookieStore = await cookies();
 
-  return (
-    <StaffShellClient
-      {...props}
-      defaultSidebarOpen={getDefaultSidebarOpen(cookieStore)}
-    />
-  );
+  return <StaffShellClient {...props} defaultSidebarOpen={getDefaultSidebarOpen(cookieStore)} />;
 }

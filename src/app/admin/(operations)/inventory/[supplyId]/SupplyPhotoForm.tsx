@@ -1,7 +1,6 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,11 +26,16 @@ export default function SupplyPhotoForm({
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [preview, setPreview] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (preview) return () => URL.revokeObjectURL(preview);
-  }, [preview]);
+  const [preview, setPreview] = useState<File | null>(null);
+  const previewImage = useCallback(
+    (image: HTMLImageElement | null) => {
+      if (!image || !preview) return;
+      const source = URL.createObjectURL(preview);
+      image.src = source;
+      return () => URL.revokeObjectURL(source);
+    },
+    [preview],
+  );
 
   async function updatePhoto(file?: File) {
     if (inFlight.current) return;
@@ -79,12 +83,13 @@ export default function SupplyPhotoForm({
     <Card className="max-w-2xl p-5">
       <h2 className="font-semibold">Supply photo</h2>
       {preview ? (
-        <Image
-          src={preview}
+        // A selected local file is previewed without sending it to the image optimizer.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          ref={previewImage}
           width={192}
           height={144}
-          alt="Selected photo preview"
-          unoptimized
+          alt="Preview before saving"
           className="aspect-[4/3] w-48 max-w-full rounded-xl object-cover"
         />
       ) : (
@@ -109,7 +114,7 @@ export default function SupplyPhotoForm({
                 file &&
                 file.size <= maxSupplyPhotoBytes &&
                 supplyPhotoTypes.some((type) => type === file.type);
-              setPreview(previewable ? URL.createObjectURL(file) : null);
+              setPreview(previewable ? file : null);
               setError("");
             }}
             required

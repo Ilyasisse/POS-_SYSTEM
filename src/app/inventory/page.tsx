@@ -114,6 +114,8 @@ export default async function InventoryPage({
   });
   const movements = takenMovements.map((movement) => {
     const display = supplyMovementDisplay(movement);
+    const hasTime =
+      getTodaySupplyDateKey(movement.createdAt) === getTodaySupplyDateKey(movement.occurredAt);
     return {
       id: movement.id,
       supplyId: movement.supplyId,
@@ -124,11 +126,10 @@ export default async function InventoryPage({
       timeLabel: movement.occurredAt.toLocaleString("en-GB", {
         month: "short",
         day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
+        ...(hasTime && { hour: "2-digit", minute: "2-digit" }),
         timeZone: "Africa/Nairobi",
       }),
-      note: movement.note,
+      note: movement.note === "Taken from inventory page" ? null : movement.note,
     };
   });
   const summary = supplies.reduce<StatusSummary>(
@@ -140,7 +141,7 @@ export default async function InventoryPage({
   );
 
   const desktop = (
-    <main
+    <section
       className="text-foreground hidden min-h-dvh bg-[linear-gradient(180deg,#f4eadb_0%,#fffaf3_34%,#e7d1b1_100%)] lg:block dark:bg-[linear-gradient(180deg,var(--background)_0%,var(--card)_45%,var(--background)_100%)]"
       style={{ fontFamily: bodyFont }}
     >
@@ -273,7 +274,7 @@ export default async function InventoryPage({
           </div>
         </section>
       </div>
-    </main>
+    </section>
   );
 
   return (

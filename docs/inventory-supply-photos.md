@@ -15,3 +15,5 @@ If a database connection fails at commit time, the uploaded version is retained 
 ## Mobile navigation
 
 The staff page uses full-page client views under the existing `/inventory` route. History entries retain the catalog context. The `date` query parameter continues to control the movement and history date in Africa/Nairobi. The catalog always shows current stock.
+
+The browser captures use local fixture data and show the catalog, withdrawal, history, and refreshed catalog in [light mode](screenshots/inventory-mobile/light.webp) and [dark mode](screenshots/inventory-mobile/dark.webp).

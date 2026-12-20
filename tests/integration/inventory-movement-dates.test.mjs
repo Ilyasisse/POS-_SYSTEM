@@ -318,7 +318,9 @@ test("restock and metadata edits inherit cafeteria; a stock correction stays cur
       true,
     );
     const latest = (
-      await f.db.query(`SELECT "occurredAt" FROM "StockEvent" ORDER BY "createdAt" DESC LIMIT 1`)
+      await f.db.query(
+        `SELECT "occurredAt" AT TIME ZONE 'UTC' AS "occurredAt" FROM "StockEvent" ORDER BY "createdAt" DESC LIMIT 1`,
+      )
     ).rows[0];
     assert.ok(new Date(latest.occurredAt).getTime() > Date.now() - 60000);
   } finally {
