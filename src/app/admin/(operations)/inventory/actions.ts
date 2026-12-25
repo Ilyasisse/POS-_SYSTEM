@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { PERMISSIONS } from "@/lib/auth/permissions";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 import { decimalQuantity } from "@/lib/inventory/inventory-domain";
 import {
@@ -10,6 +10,8 @@ import {
   supplyInputQuantity,
   supplyEditMapping,
   supplyStockUnit,
+  supplyWithdrawalQuantity,
+  withdrawalPresetFields,
 } from "@/lib/inventory/supply-units";
 import { Prisma } from "@prisma/client";
 import {
@@ -40,7 +42,14 @@ function getQuantity(formData: FormData, key: string) {
 async function requireInventoryAccess() {
   return requirePermission(PERMISSIONS.INVENTORY_MANAGE);
 }
-type SupplyFormField = "name" | "unit" | "stockQty" | "lowStockThreshold" | "quantity" | "movementDate";
+type SupplyFormField =
+  | "name"
+  | "unit"
+  | "stockQty"
+  | "lowStockThreshold"
+  | "quantity"
+  | "movementDate"
+  | (typeof withdrawalPresetFields)[number];
 export type SupplyFormResult =
   | { ok: true; email?: "sent" | "failed" | "skipped" }
   | { ok: false; error: string; field?: SupplyFormField };
@@ -105,10 +114,7 @@ export async function createSupply(formData: FormData): Promise<SupplyFormResult
           lowStockThreshold: threshold.quantity,
           canonicalUnit: mapping.canonicalUnit,
           quantityCoverage: mapping.coverage,
-          inventoryAlertStatus: getInventoryAlertStatus(
-            stock.quantity,
-            threshold.quantity,
-          ),
+          inventoryAlertStatus: getInventoryAlertStatus(stock.quantity, threshold.quantity),
         },
       });
     });
@@ -147,13 +153,7 @@ async function updateProductInventory(formData: FormData) {
   // Product movement reasons are no longer passed because product changes do
   // not create InventoryMovement rows after productId was removed from that table.
   const alerts = await prisma.$transaction((tx) =>
-    setProductInventoryLevel(
-      tx,
-      productId,
-      stockQty,
-      lowStockThreshold,
-      user.id,
-    ),
+    setProductInventoryLevel(tx, productId, stockQty, lowStockThreshold, user.id),
   );
 
   await sendInventoryAlerts(alerts);
@@ -221,7 +221,8 @@ async function saveSupplyInventory(
 
   let occurredAt;
   try {
-    occurredAt = reason === "RESTOCK" ? inventoryMovementDate(formData.get("movementDate")) : new Date();
+    occurredAt =
+      reason === "RESTOCK" ? inventoryMovementDate(formData.get("movementDate")) : new Date();
   } catch (error) {
     return { ok: false, field: "movementDate", error: (error as Error).message };
   }
@@ -302,6 +303,86 @@ export async function updateSupplyInventory(formData: FormData) {
 
 export async function adjustSupplyInventory(formData: FormData) {
   return saveSupplyInventory(formData, "RESTOCK");
+}
+
+export async function saveWithdrawalPresets(formData: FormData): Promise<SupplyFormResult> {
+  const user = await requirePermission(PERMISSIONS.ADMIN_ACCESS);
+  if (!hasPermission(user, PERMISSIONS.INVENTORY_MANAGE))
+    return { ok: false, error: "You do not have permission to edit inventory." };
+
+  const supplyId = getString(formData, "supplyId");
+  const version = getString(formData, "version");
+  const stale = { ok: false, error: "This supply changed. Refresh before saving again." } as const;
+  let result: SupplyFormResult;
+  try {
+    result = await prisma.$transaction(
+      async (tx): Promise<SupplyFormResult> => {
+        await configureInventoryCafeteria(tx, user.id, supplyId);
+        const supply = await tx.inventorySupply.findUnique({ where: { id: supplyId } });
+        if (!supply?.isActive) return { ok: false, error: "This supply is no longer available." };
+        if (!supply.canonicalUnit)
+          return { ok: false, error: "Configure the stock unit before saving quick amounts." };
+        if (version !== supply.updatedAt.toISOString()) return stale;
+
+        const stockUnit = supplyStockUnit(supply);
+        const quantities: Prisma.Decimal[] = [];
+        for (const field of withdrawalPresetFields) {
+          const input = getString(formData, field).replace(",", ".");
+          if (!input) continue;
+          if (!/^(?:\d+\.?\d*|\.\d+)$/.test(input))
+            return { ok: false, field, error: "Enter a valid quantity." };
+          try {
+            const quantity = supplyWithdrawalQuantity(input, stockUnit, supply.canonicalUnit);
+            if (quantities.some((saved) => saved.eq(quantity)))
+              return { ok: false, field, error: "Enter a different amount for each shortcut." };
+            quantities.push(quantity);
+          } catch (error) {
+            return {
+              ok: false,
+              field,
+              error: error instanceof Error ? error.message : "Enter a valid quantity.",
+            };
+          }
+        }
+
+        const previous = supply.withdrawalPresetQuantities.map((quantity) => quantity.toFixed());
+        const next = quantities.map((quantity) => quantity.toFixed());
+        if (
+          previous.length === next.length &&
+          previous.every((value, index) => value === next[index])
+        )
+          return { ok: true };
+
+        await tx.inventorySupply.update({
+          where: { id: supplyId },
+          data: { withdrawalPresetQuantities: quantities },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorUserId: user.id,
+            action: "inventory.supply.withdrawal-presets.edited",
+            entityType: "InventorySupply",
+            entityId: supplyId,
+            previousValue: { canonicalUnit: supply.canonicalUnit, quantities: previous },
+            newValue: { canonicalUnit: supply.canonicalUnit, quantities: next },
+          },
+        });
+        return { ok: true };
+      },
+      { isolationLevel: "Serializable" },
+    );
+  } catch (error) {
+    if (error instanceof InventoryAccessError) return { ok: false, error: error.message };
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034")
+      return stale;
+    console.error("Failed to save withdrawal presets:", error);
+    return { ok: false, error: "Could not save quick amounts. Refresh and try again." };
+  }
+  if (result.ok) {
+    revalidatePath(`/admin/inventory/${supplyId}`);
+    revalidatePath("/inventory");
+  }
+  return result;
 }
 
 // Metadata and stock are saved together so a unit edit cannot partially apply.

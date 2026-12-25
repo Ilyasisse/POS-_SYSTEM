@@ -1,16 +1,27 @@
 # Inventory supply photos
 
-The staff catalog, withdrawal screen, and recent withdrawals render responsive variants of the photo saved in the supply's admin details. Use the photo form to add, replace, or remove it independently of stock settings. Existing supplies show a placeholder until a photo is added.
+The staff catalog, withdrawal screen, and recent withdrawals display the photo saved in the supply’s admin details. Use the photo form to add, replace, or remove it independently of stock settings. Supplies show a placeholder until a photo is added.
 
 ## Configure storage
 
-1. Apply the Prisma migration `20261220090000_add_inventory_supply_photo` during the normal database rollout before releasing the app.
-2. In the app's existing Supabase project, create a **private** bucket named `inventory-supply-photos`. Set allowed MIME types to `image/webp` and the per-file limit to 4 MB. Keep anonymous and authenticated Storage policies from granting access to this bucket. The app uses its existing permission and cafeteria checks before accessing the bucket server-side.
-3. Configure the existing `NEXT_PUBLIC_SUPABASE_URL` and the server-only `SUPABASE_SERVICE_ROLE_KEY` for that project. Use a separate project or isolated non-production database and bucket for tests.
+1. Confirm the target database has Prisma migration `20261220090000_add_inventory_supply_photo` before deploying the app.
+2. Use the private `mashallah-cafe-inventory-photos` Cloudflare R2 bucket for production and `mashallah-cafe-inventory-photos-preview` for preview. Use a bucket-scoped Object Read & Write API token and a separate database for each environment.
+3. Set the R2 S3 endpoint, bucket name, access key ID, and secret access key using the server-only `R2_SUPPLY_IMAGE_*` settings in `.env.example`.
 
-Admins and managers can submit one JPEG, PNG or WebP file up to 4 MB. The server validates and re-encodes it, removes metadata, and stores WebP variants under the supply ID and generated photo version. The browser selects a variant through the app's authenticated media route.
+Admins and managers can upload one readable image per supply. The server identifies the format from the file contents and saves the original bytes at the bucket root. The object name retains the uploaded filename with a unique identifier before the extension, such as `Fiin 5kg--<uuid>.jpg`. The authenticated media route serves the detected image type. Uploads pass through the app’s request body limit.
 
-If a database connection fails at commit time, the uploaded version is retained because the server may have saved the reference. If cleanup fails or a confirmed orphan accumulates, check the supply's current `imageKey` before removing a version directory. Keep the directory that matches that key. Product photo storage is independent.
+For an environment switching from Supabase Storage, copy and verify the `1200.webp` file for each active version at the same legacy R2 path before switching.
+
+## Move existing R2 photos to the bucket root
+
+The app can read legacy `<supplyId>/<version>/1200.webp` objects and new root objects. Deploy that support before changing any references. For Fiin and Sonkor, use `Fiin--<version>.webp` and `Sonkor--<version>.webp` because the original upload names were discarded.
+
+1. Read both current `imageKey` values and confirm they still point to legacy R2 objects. Record the supply IDs, cafeteria ID, legacy keys, and destination keys for rollback.
+2. Keep a private backup of each original. Copy each WebP to its root key with a create-only write and verify the bytes and `image/webp` content type.
+3. Update only the two matching supply references in one transaction. Match each supply ID, cafeteria ID, and the recorded legacy `imageKey`. Roll back if either reference has changed.
+4. Verify the photos in admin and staff inventory. Recheck the database references before removing the two original objects. Keep the backups so the legacy objects and matching references can be restored before rolling back the app.
+
+If a database commit outcome is unknown, check the current `imageKey` before removing any potentially referenced photo.
 
 ## Mobile navigation
 

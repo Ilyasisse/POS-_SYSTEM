@@ -8,8 +8,8 @@ import { Card } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import SupplyPhoto from "@/components/inventory/SupplyPhoto";
 import {
-  maxSupplyPhotoBytes,
-  supplyPhotoTypes,
+  supplyPhotoFilenameHeader,
+  supplyPhotoIfMatch,
   supplyPhotoUrl,
 } from "@/lib/inventory/supply-photo";
 
@@ -40,10 +40,6 @@ export default function SupplyPhotoForm({
   async function updatePhoto(file?: File) {
     if (inFlight.current) return;
     setError("");
-    if (file && file.size > maxSupplyPhotoBytes) {
-      setError("Choose a photo no larger than 4 MB.");
-      return;
-    }
 
     inFlight.current = true;
     setPending(true);
@@ -51,14 +47,20 @@ export default function SupplyPhotoForm({
       const response = await fetch(supplyPhotoUrl(supplyId), {
         method: file ? "PUT" : "DELETE",
         headers: {
-          "If-Match": '"' + (imageKey ?? "none") + '"',
-          ...(file && { "Content-Type": file.type }),
+          "If-Match": supplyPhotoIfMatch(imageKey),
+          ...(file && {
+            [supplyPhotoFilenameHeader]: encodeURIComponent(file.name),
+          }),
         },
         body: file,
       });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
-        setError(result?.error ?? "Could not save the supply photo.");
+        const fallback =
+          response.status === 413
+            ? "This photo is larger than the upload limit."
+            : "Could not save the supply photo.";
+        setError(typeof result?.error === "string" ? result.error : fallback);
         return;
       }
       if (fileInput.current) fileInput.current.value = "";
@@ -90,13 +92,13 @@ export default function SupplyPhotoForm({
           width={192}
           height={144}
           alt="Preview before saving"
-          className="aspect-[4/3] w-48 max-w-full rounded-xl object-cover"
+          className="aspect-4/3 w-48 max-w-full rounded-xl object-cover"
+          onError={() => setPreview(null)}
         />
       ) : (
         <SupplyPhoto
           supplyId={supplyId}
           imageKey={imageKey}
-          sizes="192px"
           className="w-48 max-w-full rounded-xl"
         />
       )}
@@ -107,20 +109,15 @@ export default function SupplyPhotoForm({
             ref={fileInput}
             type="file"
             disabled={pending}
-            accept={supplyPhotoTypes.join(",")}
+            accept="image/*"
             onChange={(event) => {
               const file = event.target.files?.[0];
-              const previewable =
-                file &&
-                file.size <= maxSupplyPhotoBytes &&
-                supplyPhotoTypes.some((type) => type === file.type);
-              setPreview(previewable ? file : null);
+              setPreview(file?.type.startsWith("image/") ? file : null);
               setError("");
             }}
             required
           />
         </label>
-        <p className="text-muted-foreground text-sm">JPEG, PNG, or WebP up to 4 MB.</p>
         {error && (
           <p role="alert" className="text-destructive text-sm">
             {error}

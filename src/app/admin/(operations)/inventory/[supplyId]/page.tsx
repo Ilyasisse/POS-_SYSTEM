@@ -10,6 +10,7 @@ import {
   InventoryAccessError,
 } from "@/lib/inventory/cafeteria-context";
 import SupplyPhotoForm from "./SupplyPhotoForm";
+import SupplyWithdrawalPresetsForm from "./SupplyWithdrawalPresetsForm";
 import SupplyDetailsForm from "./SupplyDetailsForm";
 
 export default async function SupplyDetailsPage({
@@ -30,6 +31,7 @@ export default async function SupplyDetailsPage({
     });
   if (!supply?.isActive) notFound();
   const stockUnit = supplyStockUnit(supply);
+  const version = supply.updatedAt.toISOString();
   return (
     <AdminPage title={supply.name} description="Edit this inventory supply and its stock settings.">
       <Link href="/admin/inventory" className="text-sm underline">
@@ -41,15 +43,25 @@ export default async function SupplyDetailsPage({
         imageKey={supply.imageKey}
       />
       <SupplyDetailsForm
-        key={supply.updatedAt.toISOString()}
+        key={version}
         supply={{
           id: supply.id,
           name: supply.name,
           unit: stockUnit.label,
           stockQty: supplyDisplayQuantity(supply.stockQty, stockUnit.factor),
           lowStockThreshold: supplyDisplayQuantity(supply.lowStockThreshold, stockUnit.factor),
-          version: supply.updatedAt.toISOString(),
+          version,
         }}
+      />
+      <SupplyWithdrawalPresetsForm
+        key={`withdrawal-presets:${version}`}
+        supplyId={supply.id}
+        version={version}
+        unit={stockUnit.label}
+        canonicalUnit={supply.canonicalUnit}
+        amounts={supply.withdrawalPresetQuantities.map((quantity) =>
+          supplyDisplayQuantity(quantity, stockUnit.factor),
+        )}
       />
     </AdminPage>
   );

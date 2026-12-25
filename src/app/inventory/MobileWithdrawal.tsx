@@ -111,7 +111,6 @@ export default function MobileWithdrawal({
           <SupplyPhoto
             supplyId={supply.id}
             imageKey={supply.imageKey}
-            sizes="(max-width: 640px) calc(100vw - 24px), 552px"
             className="rounded-xl"
             eager
           />

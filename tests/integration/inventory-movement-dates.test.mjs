@@ -15,6 +15,7 @@ function load(path, dependencies = {}) {
   vm.runInNewContext(js, {
     exports,
     Date,
+    Error,
     process,
     console: { error() {} },
     require(name) {
@@ -41,6 +42,15 @@ const migration = readFileSync(
   "prisma/migrations/20261118054712_inventory_movement_dates/migration.sql",
   "utf8",
 );
+const presetMigration = readFileSync(
+  "prisma/migrations/20261222120000_add_inventory_withdrawal_presets/migration.sql",
+  "utf8",
+);
+const permissions = load("src/lib/auth/permissions.ts");
+const mobile = load("src/app/inventory/mobile-inventory-data.ts", {
+  "@prisma/client": client,
+  "@/lib/inventory/supply-units": units,
+});
 const value = (v) =>
   v instanceof Prisma.Decimal ? v.toString() : v instanceof Date ? v.toISOString() : v;
 
@@ -49,6 +59,7 @@ async function fixture({
   failMovement = false,
   failEmail = false,
   actorId = "staff",
+  actorRole = "ADMIN",
 } = {}) {
   const db = new PGlite();
   await db.exec(`
@@ -113,12 +124,18 @@ async function fixture({
       if (!row) return null;
       for (const k of ["stockQty", "lowStockThreshold", "standardUnitCost"])
         if (row[k] != null) row[k] = new Prisma.Decimal(row[k]);
+      if (row.withdrawalPresetQuantities)
+        row.withdrawalPresetQuantities = row.withdrawalPresetQuantities.map(
+          (amount) => new Prisma.Decimal(amount),
+        );
       row.updatedAt = new Date(row.updatedAt);
       return row;
     };
     const update = async ({ where, data }) => {
       const keys = Object.keys(data);
-      const values = keys.map((k) => value(data[k]?.increment ?? data[k]));
+      const values = keys.map((k) =>
+        Array.isArray(data[k]) ? data[k].map(value) : value(data[k]?.increment ?? data[k]),
+      );
       const assignments = keys.map(
         (k, i) => `"${k}" = ${data[k]?.increment !== undefined ? `"${k}" + ` : ""}$${i + 1}`,
       );
@@ -185,9 +202,13 @@ async function fixture({
         refreshedPaths.push(path);
       },
     },
-    "@/lib/auth/permissions": { PERMISSIONS: { INVENTORY_MANAGE: "manage" } },
+    "@/lib/auth/permissions": permissions,
     "@/lib/auth/require-permission": {
-      requirePermission: async () => ({ id: actorId, role: "ADMIN" }),
+      requirePermission: async (permission) => {
+        const user = { id: actorId, role: actorRole };
+        if (!permissions.hasPermission(user, permission)) throw new Error("Unauthorized");
+        return user;
+      },
     },
     "@/lib/inventory/inventory": {
       ...inventory,
@@ -211,8 +232,9 @@ async function fixture({
   return {
     db,
     refreshedPaths,
-    setActor(id) {
+    setActor(id, role = "ADMIN") {
       actorId = id;
+      actorRole = role;
     },
     ...load("src/app/inventory/actions.ts", dependencies),
     ...load("src/app/admin/(operations)/inventory/actions.ts", dependencies),
@@ -604,6 +626,125 @@ test("the photo migration leaves existing stock and photos optional", async () =
         .imageKey,
       null,
     );
+  } finally {
+    await f.db.close();
+  }
+});
+
+async function presetSupply(db, id) {
+  const [supply] = (await db.query('SELECT * FROM "InventorySupply" WHERE id = $1', [id])).rows;
+  const { factor, token } = units.supplyStockUnit(supply);
+  return {
+    ...supply,
+    stockUnit: token,
+    factor: factor.toFixed(),
+    stockCanonical: supply.stockQty,
+    quickWithdrawalAmounts: supply.withdrawalPresetQuantities.map((amount) =>
+      units.supplyDisplayQuantity(new Prisma.Decimal(amount), factor),
+    ),
+    version: new Date(supply.updatedAt).toISOString(),
+  };
+}
+
+test("per-supply quick amounts are exact, admin-only and independent of stock", async () => {
+  const f = await fixture();
+  try {
+    await f.db.exec(presetMigration);
+    await f.db.exec(`
+      INSERT INTO "InventorySupply" (id, name, unit, "stockQty", "canonicalUnit", "cafeteriaId")
+      VALUES ('cups', 'Cups', 'box', 12, 'PIECE', 'cafe-a')
+    `);
+    const flour = await presetSupply(f.db, "flour");
+    const cups = await presetSupply(f.db, "cups");
+    const flourForm = form({
+      version: flour.version,
+      withdrawalPreset1: "0.75",
+      withdrawalPreset3: "0,25",
+    });
+    assert.deepEqual(Array.from(mobile.withdrawalPresets(flour)), ["0.5", "1", "2"]);
+    assert.deepEqual(Array.from(mobile.withdrawalPresets(cups)), ["1", "2", "5"]);
+
+    f.setActor("staff", "Cabitaan");
+    await assert.rejects(f.saveWithdrawalPresets(flourForm), /Unauthorized/);
+    f.setActor("other-staff");
+    assert.equal((await f.saveWithdrawalPresets(flourForm)).ok, false);
+    f.setActor("staff");
+    assert.equal(
+      (await f.saveWithdrawalPresets(form({ version: "stale", withdrawalPreset1: "0.25" }))).ok,
+      false,
+    );
+    const duplicate = await f.saveWithdrawalPresets(
+      form({ version: flour.version, withdrawalPreset1: "0.25", withdrawalPreset2: "0.250" }),
+    );
+    assert.equal(duplicate.field, "withdrawalPreset2");
+    const fractional = await f.saveWithdrawalPresets(
+      form({ supplyId: "cups", version: cups.version, withdrawalPreset1: "1.5" }),
+    );
+    assert.equal(fractional.field, "withdrawalPreset1");
+    assert.deepEqual(f.refreshedPaths, []);
+
+    assert.equal((await f.saveWithdrawalPresets(flourForm)).ok, true);
+    assert.deepEqual(f.refreshedPaths, ["/admin/inventory/flour", "/inventory"]);
+    assert.equal(
+      (
+        await f.saveWithdrawalPresets(
+          form({ supplyId: "cups", version: cups.version, withdrawalPreset1: "25" }),
+        )
+      ).ok,
+      true,
+    );
+    const savedFlour = await presetSupply(f.db, "flour");
+    const savedCups = await presetSupply(f.db, "cups");
+    assert.deepEqual(savedFlour.quickWithdrawalAmounts, ["0.75", "0.25"]);
+    assert.deepEqual(savedCups.quickWithdrawalAmounts, ["25"]);
+    assert.ok(mobile.withdrawalPreview(savedCups, "25").error);
+    assert.deepEqual(await balances(f.db), { stock: "3000.000000", events: 0, movements: 0 });
+
+    const audit = await f.db.query(`
+      SELECT "previousValue", "newValue" FROM "AuditLog"
+      WHERE action = 'inventory.supply.withdrawal-presets.edited' AND "entityId" = 'flour'
+    `);
+    assert.deepEqual(audit.rows, [
+      {
+        previousValue: { canonicalUnit: "GRAM", quantities: [] },
+        newValue: { canonicalUnit: "GRAM", quantities: ["750", "250"] },
+      },
+    ]);
+
+    assert.equal(
+      (
+        await f.editSupply(
+          form({
+            version: savedFlour.version,
+            name: "Flour",
+            unit: "g",
+            stockQty: "3000",
+            lowStockThreshold: "1000",
+          }),
+        )
+      ).ok,
+      true,
+    );
+    const inGrams = await presetSupply(f.db, "flour");
+    const shortcuts = mobile.withdrawalPresets(inGrams);
+    assert.deepEqual(Array.from(shortcuts), ["750", "250"]);
+    assert.equal(mobile.withdrawalPreview(inGrams, shortcuts[1]).remaining, "2750");
+    assert.deepEqual(await balances(f.db), { stock: "3000.000000", events: 0, movements: 0 });
+
+    const confirmation = form({
+      stockUnit: inGrams.stockUnit,
+      quantity: shortcuts[1],
+      movementId: "20f2a92d-2272-4b84-a4d5-a420a151da5c",
+    });
+    assert.equal((await f.takeSupplyInventory(confirmation)).ok, true);
+    assert.equal((await f.takeSupplyInventory(confirmation)).ok, false);
+    assert.deepEqual(await balances(f.db), { stock: "2750.000000", events: 1, movements: 1 });
+
+    const current = await presetSupply(f.db, "flour");
+    assert.equal((await f.saveWithdrawalPresets(form({ version: current.version }))).ok, true);
+    const reset = await presetSupply(f.db, "flour");
+    assert.deepEqual(reset.quickWithdrawalAmounts, []);
+    assert.deepEqual(Array.from(mobile.withdrawalPresets(reset)), ["100", "250", "500"]);
   } finally {
     await f.db.close();
   }

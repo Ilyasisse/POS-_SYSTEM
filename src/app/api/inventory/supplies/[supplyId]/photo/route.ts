@@ -8,14 +8,16 @@ import {
   InventoryAccessError,
 } from "@/lib/inventory/cafeteria-context";
 import {
-  isSupplyPhotoVersion,
-  supplyPhotoWidths,
-  maxSupplyPhotoBytes,
+  createSupplyPhotoKey,
+  decodeSupplyPhotoHeader,
+  isSupplyPhotoKey,
+  supplyPhotoFilenameHeader,
+  supplyPhotoIfMatch,
 } from "@/lib/inventory/supply-photo";
 import {
+  maxSupplyPhotoBytes,
   readSupplyPhoto,
-  supplyPhotoBucket,
-  supplyPhotoObject,
+  supplyPhotoStorage,
   SupplyPhotoInputError,
 } from "@/lib/inventory/supply-photo-storage";
 import { prisma } from "@/lib/prisma";
@@ -34,7 +36,7 @@ async function findSupply(actorId: string, supplyId: string) {
     await configureInventoryCafeteria(tx, actorId, supplyId);
     return tx.inventorySupply.findUniqueOrThrow({
       where: { id: supplyId },
-      select: { imageKey: true, isActive: true },
+      select: { imageKey: true, isActive: true, name: true },
     });
   });
 }
@@ -51,21 +53,26 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     return new Response(null, { status: 403, headers: photoHeaders });
 
   const { supplyId } = await params;
-  const version = request.nextUrl.searchParams.get("v");
-  const width = supplyPhotoWidths.find(
-    (size) => String(size) === request.nextUrl.searchParams.get("w"),
-  );
-  if (!isSupplyPhotoVersion(version) || !width)
+  const imageKey = request.nextUrl.searchParams.get("v");
+  if (!isSupplyPhotoKey(imageKey))
     return new Response(null, { status: 404, headers: photoHeaders });
 
   try {
     const supply = await findSupply(user.id, supplyId);
-    if (supply.imageKey === version) {
-      const { data, error } = await supplyPhotoBucket().download(
-        supplyPhotoObject(supplyId, version, width),
-      );
-      if (!error && data)
-        return new Response(data, { headers: { ...photoHeaders, "Content-Type": "image/webp" } });
+    if (supply.imageKey === imageKey) {
+      const photo = await supplyPhotoStorage().read(supplyId, imageKey);
+      if (photo) {
+        return new Response(photo.body, {
+          headers: {
+            ...photoHeaders,
+            "Content-Type": photo.contentType,
+            ...(photo.contentType === "image/svg+xml" && {
+              "Content-Security-Policy":
+                "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+            }),
+          },
+        });
+      }
     }
   } catch (error) {
     if (!(error instanceof InventoryAccessError))
@@ -75,17 +82,14 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   return new Response(null, { status: 404, headers: photoHeaders });
 }
 
-async function removeVariants(
-  bucket: ReturnType<typeof supplyPhotoBucket>,
+async function removePhoto(
+  storage: ReturnType<typeof supplyPhotoStorage>,
   supplyId: string,
-  version: string,
+  imageKey: string,
 ) {
-  if (!isSupplyPhotoVersion(version)) return;
+  if (!isSupplyPhotoKey(imageKey)) return;
   try {
-    const { error } = await bucket.remove(
-      supplyPhotoWidths.map((width) => supplyPhotoObject(supplyId, version, width)),
-    );
-    if (error) throw error;
+    await storage.remove(supplyId, imageKey);
   } catch (error) {
     console.error("Could not clean up a supply photo:", error);
   }
@@ -105,19 +109,18 @@ async function updatePhoto(request: NextRequest, { params }: RouteContext) {
     return errorResponse("Forbidden.", 403);
 
   const { supplyId } = await params;
-  const versionHeader = request.headers.get("if-match");
-  const previous = versionHeader?.slice(1, -1) ?? null;
+  const ifMatch = request.headers.get("if-match");
+  const previous = decodeSupplyPhotoHeader(ifMatch?.slice(1, -1) ?? null);
   if (
-    versionHeader !== '"none"' &&
-    (!isSupplyPhotoVersion(previous) || versionHeader !== '"' + previous + '"')
+    ifMatch !== supplyPhotoIfMatch(null) &&
+    (!isSupplyPhotoKey(previous) || ifMatch !== supplyPhotoIfMatch(previous))
   )
     return errorResponse("Refresh the supply before updating its photo.", 400);
 
-  const expectedKey = versionHeader === '"none"' ? null : previous;
+  const expectedKey = ifMatch === supplyPhotoIfMatch(null) ? null : previous;
   const replacing = request.method === "PUT";
   if (replacing && Number(request.headers.get("content-length")) > maxSupplyPhotoBytes)
-    return errorResponse("Choose a photo no larger than 4 MB.", 413);
-  const nextKey = replacing ? randomUUID() : null;
+    return errorResponse("This photo is larger than the upload limit.", 413);
   const conflict = () =>
     errorResponse("This photo changed. Refresh the supply and try again.", 409);
 
@@ -125,27 +128,20 @@ async function updatePhoto(request: NextRequest, { params }: RouteContext) {
     const supply = await findSupply(user.id, supplyId);
     if (!supply.isActive) return errorResponse("This supply is no longer available.", 404);
     if (supply.imageKey !== expectedKey) return conflict();
-    if (!nextKey && !expectedKey)
+    if (!replacing && !expectedKey)
       return NextResponse.json({ imageKey: null }, { headers: photoHeaders });
 
-    const bucket = supplyPhotoBucket();
-    if (nextKey) {
-      const sizes = await readSupplyPhoto(request);
-      const uploaded = await Promise.allSettled(
-        sizes.map(async ({ width, bytes }) => {
-          const { error } = await bucket.upload(
-            supplyPhotoObject(supplyId, nextKey, width),
-            bytes,
-            {
-              contentType: "image/webp",
-              upsert: false,
-            },
-          );
-          if (error) throw error;
-        }),
-      );
-      if (uploaded.some((result) => result.status === "rejected")) {
-        await removeVariants(bucket, supplyId, nextKey);
+    const storage = supplyPhotoStorage();
+    let nextKey: string | null = null;
+    if (replacing) {
+      const photo = await readSupplyPhoto(request);
+      const filename = decodeSupplyPhotoHeader(request.headers.get(supplyPhotoFilenameHeader));
+      nextKey = createSupplyPhotoKey(filename || supply.name, randomUUID());
+      try {
+        await storage.upload(supplyId, nextKey, photo);
+      } catch (error) {
+        // A rejected or unconfirmed PUT does not establish ownership of the object.
+        console.error("Could not upload a supply photo:", error);
         return errorResponse("Could not upload this photo. Your previous photo was kept.", 503);
       }
     }
@@ -162,24 +158,24 @@ async function updatePhoto(request: NextRequest, { params }: RouteContext) {
       });
     } catch (error) {
       if (error instanceof InventoryAccessError && nextKey)
-        await removeVariants(bucket, supplyId, nextKey);
+        await removePhoto(storage, supplyId, nextKey);
       // Keep the uploaded object if the transaction outcome is unknown.
       throw error;
     }
 
     if (count !== 1) {
-      if (nextKey) await removeVariants(bucket, supplyId, nextKey);
+      if (nextKey) await removePhoto(storage, supplyId, nextKey);
       return conflict();
     }
     revalidatePath("/inventory");
     revalidatePath("/admin/inventory");
     revalidatePath("/admin/inventory/" + supplyId);
-    if (expectedKey) await removeVariants(bucket, supplyId, expectedKey);
+    if (expectedKey) await removePhoto(storage, supplyId, expectedKey);
     return NextResponse.json({ imageKey: nextKey }, { headers: photoHeaders });
   } catch (error) {
     if (error instanceof InventoryAccessError)
       return errorResponse("This supply is not available.", 404);
-    if (error instanceof SupplyPhotoInputError) return errorResponse(error.message, 400);
+    if (error instanceof SupplyPhotoInputError) return errorResponse(error.message, error.status);
     console.error("Could not update a supply photo:", error);
     return errorResponse(
       "Could not confirm the photo update. Refresh to check the current photo.",

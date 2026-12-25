@@ -1,35 +1,87 @@
 import "server-only";
 
-import { createClient } from "@supabase/supabase-js";
+import { AwsClient } from "aws4fetch";
 import sharp from "sharp";
-import {
-  isSupplyPhotoVersion,
-  maxSupplyPhotoBytes,
-  supplyPhotoWidths,
-  type SupplyPhotoWidth,
-} from "./supply-photo";
+import { isSupplyPhotoKey, isSupplyPhotoVersion } from "./supply-photo";
 
-const bucketName = "inventory-supply-photos";
+// Match the default Vercel request limit and bound reads without Content-Length.
+export const maxSupplyPhotoBytes = 4_500_000;
 
-export class SupplyPhotoInputError extends Error {}
-
-export function supplyPhotoBucket() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) throw new Error("Supply photo storage is not configured.");
-
-  return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  }).storage.from(bucketName);
+export class SupplyPhotoInputError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
 }
 
-export function supplyPhotoObject(supplyId: string, version: string, width: SupplyPhotoWidth) {
-  if (!/^[a-z0-9_-]{1,128}$/i.test(supplyId) || !isSupplyPhotoVersion(version))
-    throw new Error("Invalid supply photo object.");
-  return supplyId + "/" + version + "/" + width + ".webp";
+type SupplyPhotoUpload = {
+  bytes: Uint8Array<ArrayBuffer>;
+  contentType: string;
+};
+
+export function supplyPhotoStorage() {
+  const endpoint = process.env.R2_SUPPLY_IMAGE_ENDPOINT;
+  const bucket = process.env.R2_SUPPLY_IMAGE_BUCKET;
+  const accessKeyId = process.env.R2_SUPPLY_IMAGE_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.R2_SUPPLY_IMAGE_SECRET_ACCESS_KEY;
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey)
+    throw new Error("Supply photo storage is not configured.");
+
+  const bucketUrl = new URL("/" + encodeURIComponent(bucket) + "/", endpoint);
+  const client = new AwsClient({
+    accessKeyId,
+    secretAccessKey,
+    service: "s3",
+    region: "auto",
+    retries: 2,
+  });
+
+  function objectUrl(supplyId: string, imageKey: string) {
+    if (!isSupplyPhotoKey(imageKey)) throw new Error("Invalid supply photo object.");
+    if (!isSupplyPhotoVersion(imageKey)) return new URL(encodeURIComponent(imageKey), bucketUrl);
+    if (!/^[a-z0-9_-]{1,128}$/i.test(supplyId)) throw new Error("Invalid supply photo object.");
+    return new URL(supplyId + "/" + imageKey + "/1200.webp", bucketUrl);
+  }
+
+  return {
+    async read(supplyId: string, imageKey: string) {
+      const response = await client.fetch(objectUrl(supplyId, imageKey), { cache: "no-store" });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error("R2 photo read failed (" + response.status + ").");
+      const contentType = isSupplyPhotoVersion(imageKey)
+        ? "image/webp"
+        : response.headers.get("content-type");
+      if (!response.body) return null;
+      if (!contentType || !/^image\/[a-z0-9.+-]+$/.test(contentType)) {
+        await response.body.cancel();
+        return null;
+      }
+      return { body: response.body, contentType };
+    },
+    async upload(supplyId: string, imageKey: string, { bytes, contentType }: SupplyPhotoUpload) {
+      const response = await client.fetch(objectUrl(supplyId, imageKey), {
+        method: "PUT",
+        // R2 requires an explicit length when Next forwards the upload as a stream.
+        headers: {
+          "Content-Type": contentType,
+          "Content-Length": String(bytes.byteLength),
+          "If-None-Match": "*",
+        },
+        body: bytes,
+      });
+      if (!response.ok) throw new Error("R2 photo upload failed (" + response.status + ").");
+    },
+    async remove(supplyId: string, imageKey: string) {
+      const response = await client.fetch(objectUrl(supplyId, imageKey), { method: "DELETE" });
+      if (!response.ok && response.status !== 404)
+        throw new Error("R2 photo removal failed (" + response.status + ").");
+    },
+  };
 }
 
-export async function readSupplyPhoto(request: Request) {
+export async function readSupplyPhoto(request: Request): Promise<SupplyPhotoUpload> {
   const reader = request.body?.getReader();
   if (!reader) throw new SupplyPhotoInputError("Choose a photo first.");
 
@@ -42,7 +94,7 @@ export async function readSupplyPhoto(request: Request) {
       size += value.byteLength;
       if (size > maxSupplyPhotoBytes) {
         await reader.cancel().catch(() => undefined);
-        throw new SupplyPhotoInputError("Choose a photo no larger than 4 MB.");
+        throw new SupplyPhotoInputError("This photo is larger than the upload limit.", 413);
       }
       chunks.push(value);
     }
@@ -51,37 +103,14 @@ export async function readSupplyPhoto(request: Request) {
   }
 
   const bytes = Buffer.concat(chunks, size);
-  const signature = bytes.subarray(0, 12);
-  const expected = {
-    "image/jpeg": signature.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? "jpeg" : null,
-    "image/png": signature.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-      ? "png"
-      : null,
-    "image/webp":
-      signature.toString("ascii", 0, 4) === "RIFF" && signature.toString("ascii", 8, 12) === "WEBP"
-        ? "webp"
-        : null,
-  };
-  const format = expected[request.headers.get("content-type") as keyof typeof expected];
-  if (typeof format !== "string")
-    throw new SupplyPhotoInputError("Choose a JPEG, PNG, or WebP photo.");
-
   try {
-    const image = sharp(bytes, { limitInputPixels: 24_000_000 }).rotate();
-    const metadata = await image.metadata();
-    if (metadata.format !== format || (metadata.pages ?? 1) !== 1)
-      throw new Error("The image format does not match the upload.");
-    return await Promise.all(
-      supplyPhotoWidths.map(async (width) => ({
-        width,
-        bytes: await image
-          .clone()
-          .resize({ width, height: (width * 3) / 4, fit: "cover" })
-          .webp({ quality: 80 })
-          .toBuffer(),
-      })),
-    );
+    const image = sharp(bytes, { limitInputPixels: 24_000_000, failOn: "error" });
+    const { mediaType } = await image.metadata();
+    if (!mediaType?.startsWith("image/")) throw new Error("Unknown image type.");
+    // Metadata reads only the header. Decode the image before accepting the original bytes.
+    await image.stats();
+    return { bytes: new Uint8Array(bytes), contentType: mediaType };
   } catch {
-    throw new SupplyPhotoInputError("Choose a readable, still photo under 24 megapixels.");
+    throw new SupplyPhotoInputError("Choose a readable image file.");
   }
 }

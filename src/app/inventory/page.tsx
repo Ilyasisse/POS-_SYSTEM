@@ -109,6 +109,9 @@ export default async function InventoryPage({
       canonicalUnit: supply.canonicalUnit,
       factor: stockUnit.factor.toFixed(),
       stockCanonical: supply.stockQty.toFixed(),
+      quickWithdrawalAmounts: supply.withdrawalPresetQuantities.map((preset) =>
+        supplyDisplayQuantity(preset, stockUnit.factor),
+      ),
       imageKey: supply.imageKey,
     };
   });

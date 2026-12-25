@@ -2,23 +2,17 @@
 
 import { Package } from "lucide-react";
 import { useCallback, useState } from "react";
-import {
-  isSupplyPhotoVersion,
-  supplyPhotoUrl,
-  supplyPhotoWidths,
-} from "@/lib/inventory/supply-photo";
+import { isSupplyPhotoKey, supplyPhotoUrl } from "@/lib/inventory/supply-photo";
 import { cn } from "@/lib/utils";
 
 export default function SupplyPhoto({
   supplyId,
   imageKey,
-  sizes,
   className,
   eager = false,
 }: {
   supplyId: string | null;
   imageKey: string | null;
-  sizes: string;
   className?: string;
   eager?: boolean;
 }) {
@@ -27,7 +21,7 @@ export default function SupplyPhoto({
       data-supply-photo
       className={cn("bg-muted relative block aspect-[4/3] overflow-hidden", className)}
     >
-      <Photo key={imageKey} supplyId={supplyId} imageKey={imageKey} sizes={sizes} eager={eager} />
+      <Photo key={imageKey} supplyId={supplyId} imageKey={imageKey} eager={eager} />
     </span>
   );
 }
@@ -35,16 +29,14 @@ export default function SupplyPhoto({
 function Photo({
   supplyId,
   imageKey,
-  sizes,
   eager,
 }: {
   supplyId: string | null;
   imageKey: string | null;
-  sizes: string;
   eager: boolean;
 }) {
   const [state, setState] = useState<"loading" | "ready" | "unavailable">("loading");
-  const showImage = supplyId && isSupplyPhotoVersion(imageKey) && state !== "unavailable";
+  const showImage = supplyId && isSupplyPhotoKey(imageKey) && state !== "unavailable";
   const checkCachedImage = useCallback((image: HTMLImageElement | null) => {
     if (image?.complete) setState(image.naturalWidth ? "ready" : "unavailable");
   }, []);
@@ -57,16 +49,12 @@ function Photo({
           {!showImage && <span className="sr-only">Photo unavailable</span>}
         </span>
       )}
-      {/* The browser sends the session cookie when selecting an already optimized variant. */}
+      {/* The browser sends the session cookie to the private photo route. */}
       {showImage && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           ref={checkCachedImage}
-          src={supplyPhotoUrl(supplyId, imageKey, 384)}
-          srcSet={supplyPhotoWidths
-            .map((width) => supplyPhotoUrl(supplyId, imageKey, width) + " " + width + "w")
-            .join(", ")}
-          sizes={sizes}
+          src={supplyPhotoUrl(supplyId, imageKey)}
           alt=""
           loading={eager ? "eager" : "lazy"}
           decoding="async"

@@ -4,6 +4,12 @@ import { canonicalUnitLabel, classifyLegacyUnit } from "./inventory-domain";
 const countUnits = new Set(["box", "haan", "barrel", "bottle", "4liters", "kiish", "travel"]);
 const stockLimit = new Prisma.Decimal("1000000000000");
 
+export const withdrawalPresetFields = [
+  "withdrawalPreset1",
+  "withdrawalPreset2",
+  "withdrawalPreset3",
+] as const;
+
 export function classifySupplyUnit(unit: string, countAsEntered = false) {
   const mapping = classifyLegacyUnit(unit);
   if (mapping.canonicalUnit) return mapping;

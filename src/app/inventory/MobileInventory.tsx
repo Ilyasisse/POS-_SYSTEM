@@ -254,7 +254,6 @@ function WithdrawalHistory({
               <SupplyPhoto
                 supplyId={movement.supplyId}
                 imageKey={movement.imageKey}
-                sizes="56px"
                 className="rounded-lg"
               />
               <div className="min-w-0">
@@ -400,12 +399,7 @@ function MobileSupplyCard({
         onClick={() => onSelect(supply, id)}
         className="border-border bg-card focus-visible:outline-ring flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border text-left focus-visible:outline-2 focus-visible:outline-offset-2 enabled:cursor-pointer enabled:hover:border-amber-500"
       >
-        <SupplyPhoto
-          supplyId={supply.id}
-          imageKey={supply.imageKey}
-          sizes="(max-width: 600px) calc(50vw - 17px), 283px"
-          className="w-full"
-        />
+        <SupplyPhoto supplyId={supply.id} imageKey={supply.imageKey} className="w-full" />
         <span className="grid min-w-0 gap-1 p-2">
           <strong className="text-sm wrap-anywhere">{supply.name}</strong>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

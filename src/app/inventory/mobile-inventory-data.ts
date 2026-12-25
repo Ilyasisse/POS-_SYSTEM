@@ -8,6 +8,7 @@ export type MobileSupply = CatalogSupply & {
   canonicalUnit: CanonicalUnit | null;
   factor: string;
   stockCanonical: string;
+  quickWithdrawalAmounts: string[];
   imageKey: string | null;
 };
 
@@ -46,6 +47,7 @@ export function withdrawalPreview(supply: MobileSupply, input: string) {
 }
 
 export function withdrawalPresets(supply: MobileSupply) {
+  if (supply.quickWithdrawalAmounts.length) return supply.quickWithdrawalAmounts;
   if (supply.canonicalUnit === "PIECE") return ["1", "2", "5"];
   return supply.factor === "1000" ? ["0.5", "1", "2"] : ["100", "250", "500"];
 }
