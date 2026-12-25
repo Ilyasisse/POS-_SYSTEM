@@ -245,43 +245,45 @@ export async function retrySupplierOrderRun(formData: FormData) {
 }
 
 export async function deleteSupplierOrderSchedule(formData: FormData) {
-  await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
+  const actor = await requirePermission(PERMISSIONS.SUPPLIER_MANAGE);
   const id = text(formData, "id");
   if (!id) throw new Error("Schedule id is required.");
 
-  const execution = await executeExclusiveSupplierOrderSchedulerOperation(
-    async () => {
-      const deletedAt = new Date();
-      await prisma.$transaction(async (tx) => {
-        const deleted = await tx.supplierOrderSchedule.updateMany({
-          where: { id, deletedAt: null },
-          data: {
-            deletedAt,
-            isActive: false,
-            nextInviteAt: null,
-            nextSupplierSendAt: null,
-          },
-        });
-        if (deleted.count !== 1) throw new Error("Schedule not found.");
-
-        await tx.supplierOrderRun.updateMany({
-          where: {
-            scheduleId: id,
-            status: { in: ["SCHEDULED", "COLLECTING", "FINALIZING"] },
-          },
-          data: {
-            status: "CANCELLED",
-            finalizedAt: deletedAt,
-            failureReason: "Schedule deleted by an administrator.",
-          },
-        });
+  const execution = await executeExclusiveSupplierOrderSchedulerOperation(async (withDatabase) => {
+    const deletedAt = new Date();
+    await withDatabase(async (tx) => {
+      const staff = await tx.staff.findFirst({
+        where: { id: actor.id, isActive: true },
+        select: { id: true },
       });
-    },
-  );
+      if (!staff) throw new Error("Your staff account cannot manage this cafeteria.");
+
+      const deleted = await tx.supplierOrderSchedule.updateMany({
+        where: { id, deletedAt: null },
+        data: {
+          deletedAt,
+          isActive: false,
+          nextInviteAt: null,
+          nextSupplierSendAt: null,
+        },
+      });
+      if (deleted.count !== 1) throw new Error("Schedule not found.");
+
+      await tx.supplierOrderRun.updateMany({
+        where: {
+          scheduleId: id,
+          status: { in: ["SCHEDULED", "COLLECTING", "FINALIZING"] },
+        },
+        data: {
+          status: "CANCELLED",
+          finalizedAt: deletedAt,
+          failureReason: "Schedule deleted by an administrator.",
+        },
+      });
+    });
+  });
   if (execution.alreadyRunning) {
-    throw new Error(
-      "The supplier-order scheduler is processing. Try deleting again in a moment.",
-    );
+    throw new Error("The supplier-order scheduler is processing. Try deleting again in a moment.");
   }
 
   revalidatePath("/admin/supplier-order-schedules");

@@ -23,6 +23,7 @@ type ExecuteWithSchedulerLeaseOptions<T> = {
   lease: SchedulerLeaseOperations;
   process: () => Promise<T>;
   createOwnerToken?: () => string;
+  key?: string;
 };
 
 export type SchedulerLeaseExecution<T> =
@@ -32,10 +33,11 @@ export async function executeWithSupplierOrderSchedulerLease<T>({
   lease,
   process,
   createOwnerToken = randomUUID,
+  key = SUPPLIER_ORDER_SCHEDULER_LEASE_KEY,
 }: ExecuteWithSchedulerLeaseOptions<T>): Promise<SchedulerLeaseExecution<T>> {
   const ownerToken = createOwnerToken();
   const claim = {
-    key: SUPPLIER_ORDER_SCHEDULER_LEASE_KEY,
+    key,
     ownerToken,
     leaseDurationMs: SUPPLIER_ORDER_SCHEDULER_LEASE_DURATION_MS,
   };
