@@ -36,6 +36,7 @@ const sources = {
     'exports.authorizeApi = async () => ({ok:true,user:{id:"customer-1",role:"CUSTOMER",fullName:"Customer"}});',
   "mock:checkout-prisma": `const state = globalThis.__checkoutRegression;
 exports.prisma = {
+ cafeSetting: { findUnique: async () => null },
  product: { findMany: async () => [state.product] },
  modifier: { findMany: async () => [state.modifier] },
  staff: { findMany: async () => [] },
