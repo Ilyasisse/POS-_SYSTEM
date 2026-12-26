@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
@@ -51,6 +51,10 @@ const origin = "https://pos.example.test";
 
 function fixture(makeId = randomUUID) {
   const objects = new Map();
+  const reads = [];
+  const session = { user: { id: "admin", isActive: true }, hasCafeteriaAccess: true };
+  const storageHooks = { afterHead: undefined };
+  class InventoryAccessError extends Error {}
   const supplies = new Map([
     ["fiin", { name: "Fiin", imageKey: null, isActive: true }],
     ["sonkor", { name: "Sonkor", imageKey: null, isActive: true }],
@@ -85,14 +89,25 @@ function fixture(makeId = randomUUID) {
         objects.delete(key);
         return new Response();
       }
+      assert.equal(options.cache, "no-store");
+      reads.push({ method: options.method, key });
       const object = objects.get(key);
-      return object
-        ? new Response(object.body, { headers: { "Content-Type": object.contentType } })
-        : new Response(null, { status: 404 });
+      if (!object) return new Response(null, { status: 404 });
+      const headers = {
+        "Content-Type": object.contentType,
+        ETag: '"' + createHash("sha256").update(object.body).digest("hex") + '"',
+      };
+      if (options.method === "HEAD") {
+        storageHooks.afterHead?.();
+        return new Response(null, { headers });
+      }
+      assert.equal(options.method, "GET");
+      return new Response(object.body, { headers });
     }
   }
 
   const storage = load(storageModule, {
+    "node:crypto": { createHash },
     sharp,
     aws4fetch: { AwsClient },
     "server-only": {},
@@ -102,24 +117,28 @@ function fixture(makeId = randomUUID) {
     "node:crypto": { randomUUID: makeId },
     "next/server": { NextResponse },
     "next/cache": { revalidatePath() {} },
-    "@/lib/auth/current-user": { getCurrentUser: async () => ({ id: "admin", isActive: true }) },
+    "@/lib/auth/current-user": { getCurrentUser: async () => session.user },
     "@/lib/auth/permissions": {
       PERMISSIONS: { ADMIN_ACCESS: "admin", INVENTORY_MANAGE: "manage", INVENTORY_VIEW: "view" },
       hasPermission: (_user, permission) => permission !== "view",
       canAccessStation: () => false,
     },
     "@/lib/inventory/cafeteria-context": {
-      configureInventoryCafeteria: async () => {},
-      InventoryAccessError: class extends Error {},
+      configureInventoryCafeteria: async () => {
+        if (!session.hasCafeteriaAccess) throw new InventoryAccessError();
+      },
+      InventoryAccessError,
     },
     "@/lib/inventory/supply-photo": keys,
     "@/lib/inventory/supply-photo-storage": storage,
     "@/lib/prisma": { prisma: { $transaction: (callback) => callback(tx) } },
   });
 
-  function request(method, supplyId, imageKey, file) {
+  function request(method, supplyId, imageKey, file, ifNoneMatch) {
     const path = keys.supplyPhotoUrl(supplyId, method === "GET" ? imageKey : undefined);
-    const headers = { Origin: origin, "If-Match": keys.supplyPhotoIfMatch(imageKey) };
+    const headers = { Origin: origin };
+    if (method !== "GET") headers["If-Match"] = keys.supplyPhotoIfMatch(imageKey);
+    if (ifNoneMatch !== undefined) headers["If-None-Match"] = ifNoneMatch;
     if (file) {
       headers[keys.supplyPhotoFilenameHeader] = encodeURIComponent(file.name);
       headers["Content-Type"] = file.claimedType ?? "application/octet-stream";
@@ -128,7 +147,7 @@ function fixture(makeId = randomUUID) {
       params: Promise.resolve({ supplyId }),
     });
   }
-  return { objects, supplies, request };
+  return { objects, supplies, reads, session, storageHooks, request };
 }
 
 function image() {
@@ -212,4 +231,139 @@ test("separates duplicate filenames and never deletes a key belonging to a rejec
   assert.equal((await f.request("DELETE", "fiin", firstKey)).status, 200);
   assert.equal(f.objects.has(firstKey), false);
   assert.ok(f.objects.has(secondKey));
+});
+
+test("revalidates stored image bytes using HTTP entity tags and one metadata read", async () => {
+  const f = fixture();
+  const bytes = await image().png().toBuffer();
+  const uploaded = await f.request("PUT", "fiin", null, { name: "Fiin.png", bytes });
+  assert.equal(uploaded.headers.get("cache-control"), "private, no-store");
+  const { imageKey } = await uploaded.json();
+
+  const first = await f.request("GET", "fiin", imageKey);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("cache-control"), "private, no-cache");
+  assert.equal(first.headers.get("content-type"), "image/png");
+  assert.deepEqual(Buffer.from(await first.arrayBuffer()), bytes);
+  const etag = first.headers.get("etag");
+  assert.match(etag, /^"[0-9a-f]{64}"$/);
+  assert.deepEqual(
+    f.reads.splice(0).map(({ method }) => method),
+    ["GET"],
+  );
+
+  for (const validator of [etag, "W/" + etag, ', "other,tag", W/' + etag + ",", "*"]) {
+    const unchanged = await f.request("GET", "fiin", imageKey, undefined, validator);
+    assert.equal(unchanged.status, 304);
+    assert.equal(unchanged.headers.get("cache-control"), "private, no-cache");
+    assert.equal(unchanged.headers.get("etag"), etag);
+    assert.equal(unchanged.body, null);
+    assert.deepEqual(
+      f.reads.splice(0).map(({ method }) => method),
+      ["HEAD"],
+    );
+  }
+
+  for (const [validator, reads] of [
+    ['"different"', ["HEAD", "GET"]],
+    [etag + ' "missing-comma"', ["GET"]],
+    ["*, " + etag, ["GET"]],
+    [undefined, ["GET"]],
+  ]) {
+    const current = await f.request("GET", "fiin", imageKey, undefined, validator);
+    assert.equal(current.status, 200);
+    assert.equal(current.headers.get("etag"), etag);
+    assert.deepEqual(Buffer.from(await current.arrayBuffer()), bytes);
+    assert.deepEqual(
+      f.reads.splice(0).map(({ method }) => method),
+      reads,
+    );
+  }
+});
+
+test("serves replacements and reports deletions at the original image URL", async () => {
+  const f = fixture();
+  const oldBytes = await image().png().toBuffer();
+  const uploaded = await f.request("PUT", "fiin", null, { name: "Fiin.png", bytes: oldBytes });
+  const { imageKey: originalKey } = await uploaded.json();
+  const initial = await f.request("GET", "fiin", originalKey);
+  const originalTag = initial.headers.get("etag");
+
+  const bytes = await image().resize(12, 12).png().toBuffer();
+  const replaced = await f.request("PUT", "fiin", originalKey, { name: "Fiin.png", bytes });
+  const { imageKey: replacementKey } = await replaced.json();
+  const updated = await f.request("GET", "fiin", originalKey, undefined, originalTag);
+  assert.equal(updated.status, 200);
+  assert.notEqual(updated.headers.get("etag"), originalTag);
+  assert.deepEqual(Buffer.from(await updated.arrayBuffer()), bytes);
+  const replacementTag = updated.headers.get("etag");
+
+  const deleted = await f.request("DELETE", "fiin", replacementKey);
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.headers.get("cache-control"), "private, no-store");
+  f.reads.length = 0;
+  const missing = await f.request("GET", "fiin", originalKey, undefined, replacementTag);
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("cache-control"), "private, no-store");
+  assert.equal(missing.headers.get("etag"), null);
+  assert.equal(f.reads.length, 0);
+});
+
+test("uses GET metadata after an R2 replacement and never validates a missing object", async () => {
+  const f = fixture();
+  const uploaded = await f.request("PUT", "fiin", null, {
+    name: "Fiin.png",
+    bytes: await image().png().toBuffer(),
+  });
+  const { imageKey } = await uploaded.json();
+  const bytes = await image().jpeg().toBuffer();
+  f.storageHooks.afterHead = () => {
+    f.objects.set(imageKey, { body: bytes, contentType: "image/jpeg" });
+  };
+
+  const changed = await f.request("GET", "fiin", imageKey, undefined, '"older"');
+  assert.equal(changed.status, 200);
+  assert.equal(changed.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(Buffer.from(await changed.arrayBuffer()), bytes);
+  const etag = changed.headers.get("etag");
+  const unchanged = await f.request("GET", "fiin", imageKey, undefined, etag);
+  assert.equal(unchanged.status, 304);
+
+  f.objects.delete(imageKey);
+  f.reads.length = 0;
+  for (const validator of [etag, "*"]) {
+    const missing = await f.request("GET", "fiin", imageKey, undefined, validator);
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get("cache-control"), "private, no-store");
+    assert.equal(missing.headers.get("etag"), null);
+    assert.deepEqual(
+      f.reads.splice(0).map(({ method }) => method),
+      ["HEAD"],
+    );
+  }
+});
+
+test("validates access before reading private photo metadata", async () => {
+  const f = fixture();
+  const uploaded = await f.request("PUT", "fiin", null, {
+    name: "Fiin.png",
+    bytes: await image().png().toBuffer(),
+  });
+  const { imageKey } = await uploaded.json();
+  const initial = await f.request("GET", "fiin", imageKey);
+  const etag = initial.headers.get("etag");
+  f.reads.length = 0;
+
+  f.session.hasCafeteriaAccess = false;
+  const wrongCafeteria = await f.request("GET", "fiin", imageKey, undefined, etag);
+  assert.equal(wrongCafeteria.status, 404);
+  assert.equal(wrongCafeteria.headers.get("cache-control"), "private, no-store");
+  assert.equal(wrongCafeteria.headers.get("etag"), null);
+
+  f.session.user = null;
+  const signedOut = await f.request("GET", "fiin", imageKey, undefined, etag);
+  assert.equal(signedOut.status, 403);
+  assert.equal(signedOut.headers.get("cache-control"), "private, no-store");
+  assert.equal(signedOut.headers.get("etag"), null);
+  assert.equal(f.reads.length, 0);
 });

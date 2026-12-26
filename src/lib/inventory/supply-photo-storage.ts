@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { AwsClient } from "aws4fetch";
 import sharp from "sharp";
 import { isSupplyPhotoKey, isSupplyPhotoVersion } from "./supply-photo";
@@ -20,6 +21,49 @@ type SupplyPhotoUpload = {
   bytes: Uint8Array<ArrayBuffer>;
   contentType: string;
 };
+
+function parseIfNoneMatch(value: string | null) {
+  if (!value) return null;
+  if (/^[ \t]*\*[ \t]*$/.test(value)) return "*";
+
+  const tags = new Set<string>();
+  // Keep commas inside quoted tags and ignore empty list members.
+  const token = /[ \t]+|,|(?:W\/)?("[\x21\x23-\x7e\x80-\xff]*")/gy;
+  let offset = 0;
+  let needsComma = false;
+  for (const match of value.matchAll(token)) {
+    offset += match[0].length;
+    if (match[0] === ",") needsComma = false;
+    if (match[1] !== undefined) {
+      if (needsComma) return null;
+      tags.add(match[1]);
+      needsComma = true;
+    }
+  }
+  return offset === value.length && tags.size > 0 ? tags : null;
+}
+
+function matchesPhotoTag(condition: ReturnType<typeof parseIfNoneMatch>, etag: string | null) {
+  return condition === "*" || (condition !== null && etag !== null && condition.has(etag));
+}
+
+function photoMetadata(response: Response, imageKey: string) {
+  const contentType = isSupplyPhotoVersion(imageKey)
+    ? "image/webp"
+    : response.headers.get("content-type");
+  if (!contentType || !/^image\/[a-z0-9.+-]+$/.test(contentType)) return null;
+
+  const objectTag = response.headers.get("etag");
+  const etag =
+    objectTag && /^"[\x21\x23-\x7e\x80-\xff]*"$/.test(objectTag)
+      ? '"' +
+        createHash("sha256")
+          .update(JSON.stringify([imageKey, objectTag, contentType]))
+          .digest("hex") +
+        '"'
+      : null;
+  return { contentType, etag };
+}
 
 export function supplyPhotoStorage() {
   const endpoint = process.env.R2_SUPPLY_IMAGE_ENDPOINT;
@@ -45,20 +89,37 @@ export function supplyPhotoStorage() {
     return new URL(supplyId + "/" + imageKey + "/1200.webp", bucketUrl);
   }
 
+  async function readObject(url: URL, method: "GET" | "HEAD") {
+    const response = await client.fetch(url, { method, cache: "no-store" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error("R2 photo read failed (" + response.status + ").");
+    return response;
+  }
+
   return {
-    async read(supplyId: string, imageKey: string) {
-      const response = await client.fetch(objectUrl(supplyId, imageKey), { cache: "no-store" });
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error("R2 photo read failed (" + response.status + ").");
-      const contentType = isSupplyPhotoVersion(imageKey)
-        ? "image/webp"
-        : response.headers.get("content-type");
-      if (!response.body) return null;
-      if (!contentType || !/^image\/[a-z0-9.+-]+$/.test(contentType)) {
+    async read(supplyId: string, imageKey: string, ifNoneMatch: string | null) {
+      const url = objectUrl(supplyId, imageKey);
+      const condition = parseIfNoneMatch(ifNoneMatch);
+      if (condition !== null) {
+        const head = await readObject(url, "HEAD");
+        const metadata = head && photoMetadata(head, imageKey);
+        if (!metadata) return null;
+        if (matchesPhotoTag(condition, metadata.etag)) return { ...metadata, body: null };
+      }
+
+      const response = await readObject(url, "GET");
+      if (!response?.body) return null;
+      // The object can change after HEAD. Use the GET metadata for the streamed bytes.
+      const metadata = photoMetadata(response, imageKey);
+      if (!metadata) {
         await response.body.cancel();
         return null;
       }
-      return { body: response.body, contentType };
+      if (matchesPhotoTag(condition, metadata.etag)) {
+        await response.body.cancel();
+        return { ...metadata, body: null };
+      }
+      return { ...metadata, body: response.body };
     },
     async upload(supplyId: string, imageKey: string, { bytes, contentType }: SupplyPhotoUpload) {
       const response = await client.fetch(objectUrl(supplyId, imageKey), {

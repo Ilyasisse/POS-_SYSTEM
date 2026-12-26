@@ -53,24 +53,31 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     return new Response(null, { status: 403, headers: photoHeaders });
 
   const { supplyId } = await params;
-  const imageKey = request.nextUrl.searchParams.get("v");
-  if (!isSupplyPhotoKey(imageKey))
+  if (!isSupplyPhotoKey(request.nextUrl.searchParams.get("v")))
     return new Response(null, { status: 404, headers: photoHeaders });
 
   try {
     const supply = await findSupply(user.id, supplyId);
-    if (supply.imageKey === imageKey) {
-      const photo = await supplyPhotoStorage().read(supplyId, imageKey);
+    // The URL version lets the UI refresh immediately. The database selects the current photo.
+    if (isSupplyPhotoKey(supply.imageKey)) {
+      const photo = await supplyPhotoStorage().read(
+        supplyId,
+        supply.imageKey,
+        request.headers.get("if-none-match"),
+      );
       if (photo) {
+        const headers = {
+          ...photoHeaders,
+          "Cache-Control": "private, no-cache",
+          ...(photo.etag && { ETag: photo.etag }),
+          ...(photo.contentType === "image/svg+xml" && {
+            "Content-Security-Policy":
+              "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+          }),
+        };
+        if (photo.body === null) return new Response(null, { status: 304, headers });
         return new Response(photo.body, {
-          headers: {
-            ...photoHeaders,
-            "Content-Type": photo.contentType,
-            ...(photo.contentType === "image/svg+xml" && {
-              "Content-Security-Policy":
-                "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
-            }),
-          },
+          headers: { ...headers, "Content-Type": photo.contentType },
         });
       }
     }
