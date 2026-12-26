@@ -57,6 +57,16 @@ Pale red alert surface may be #FEE2E2 / #391D23; use a sufficiently contrasting 
 - Min 14px body, 12px secondary labels, readable line heights, 20–26px main heading, 44px CTA target. Do not depend on color alone to communicate status.
 - Email-safe presentation tables where useful (role=presentation), inline CSS, width attributes and readable fallbacks. No CSS grid/flex as a requirement. Keep stacked mobile supply rows as the default. Gmail, Outlook and Apple Mail should remain readable without border-radius, media queries or progress-bar styles.
 
+
+## Approved visual direction: mockup images
+
+Use the following mobile PNG mockups as the layout reference. These are static design illustrations with synthetic data, not screenshots of implemented templates or real email-client rendering. Match the light mockups by default; dark mode is progressive enhancement. The coffee mark is illustrative, not the official logo.
+
+| Immediate low stock | Daily inventory digest |
+| --- | --- |
+| ![Light stock alert](inventory-email-mockups/low-stock-light.png) | ![Light daily digest](inventory-email-mockups/daily-light.png) |
+| ![Dark stock alert](inventory-email-mockups/low-stock-dark.png) | ![Dark daily digest](inventory-email-mockups/daily-dark.png) |
+
 ## 1. Immediate stock alert
 
 ### Visual reference (synthetic example)
