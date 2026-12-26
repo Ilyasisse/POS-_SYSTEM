@@ -494,7 +494,9 @@ model Product {
 model InventorySupply {
   id                          String                    @id @default(cuid())
   name                        String
+  imageKey                    String?
   unit                        String                    @default("unit")
+  withdrawalPresetQuantities  Decimal[]                 @default([]) @db.Decimal(18, 6)
   stockQty                    Decimal                   @default(0) @db.Decimal(18, 6)
   lowStockThreshold           Decimal                   @default(5) @db.Decimal(18, 6)
   canonicalUnit               CanonicalUnit?
