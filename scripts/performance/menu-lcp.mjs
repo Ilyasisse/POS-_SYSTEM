@@ -13,7 +13,10 @@ import { pathToFileURL } from "node:url";
 const toolDir = process.env.MENU_LCP_TOOL_DIR;
 if (!toolDir) throw Error("Set MENU_LCP_TOOL_DIR to the browser tools install directory.");
 const resolveTool = createRequire(path.resolve(toolDir, "package.json")).resolve;
-const { chromium } = await import(pathToFileURL(resolveTool("playwright-core")).href);
+const { default: playwright } = await import(
+  pathToFileURL(resolveTool("playwright-core")).href
+);
+const { chromium } = playwright;
 const baselineCommit = "10415a1b01df0089d36cda1ab8cfee6b7a7f32ae";
 const outputDir = path.resolve(".next-lcp-results");
 fs.mkdirSync(outputDir, { recursive: true });
