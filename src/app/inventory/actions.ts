@@ -1,5 +1,6 @@
 "use server";
 
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -13,7 +14,10 @@ import {
 import { getPostHogClient } from "@/lib/posthog-server";
 
 import { inventoryMovementDate } from "@/lib/inventory/movement-date";
-import { configureInventoryCafeteria, InventoryAccessError } from "@/lib/inventory/cafeteria-context";
+import {
+  configureInventoryCafeteria,
+  InventoryAccessError,
+} from "@/lib/inventory/cafeteria-context";
 
 type TakeSupplyResult =
   | { ok: true; email: "sent" | "failed" | "skipped" | "none" }
@@ -134,23 +138,25 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
     return null;
   });
 
-  try {
-    const posthog = getPostHogClient();
-    if (posthog) {
-      posthog.capture({
-        distinctId: user.id,
-        event: "inventory_taken",
-        properties: {
-          supply_id: supplyId,
-          quantity: result.quantity.toNumber(),
-          staff_role: user.role,
-        },
-      });
-      await posthog.flush();
+  after(async () => {
+    try {
+      const posthog = getPostHogClient();
+      if (posthog) {
+        posthog.capture({
+          distinctId: user.id,
+          event: "inventory_taken",
+          properties: {
+            supply_id: supplyId,
+            quantity: result.quantity.toNumber(),
+            staff_role: user.role,
+          },
+        });
+        await posthog.flush();
+      }
+    } catch (error) {
+      console.error("Failed to track supply withdrawal:", error);
     }
-  } catch (error) {
-    console.error("Failed to track supply withdrawal:", error);
-  }
+  });
 
   if (!email) return { ok: true, email: "failed" };
   if (email.attempted === 0) return { ok: true, email: "none" };

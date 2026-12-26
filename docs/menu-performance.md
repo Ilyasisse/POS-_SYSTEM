@@ -48,7 +48,7 @@ See `docs/investigations/menu-lcp-20261208.md` for measured results and limitati
 
 ```sh
 npm install --prefix /tmp/menu-lcp-tools playwright-core @sparticuz/chromium
-MENU_LCP_TOOL_DIR=/tmp/menu-lcp-tools node scripts/performance/menu-lcp.cjs
+MENU_LCP_TOOL_DIR=/tmp/menu-lcp-tools node scripts/performance/menu-lcp.mjs
 ```
 
 The harness temporarily replaces the server catalog wrapper with a public fixture and compares the original and updated boundaries using zero and three-second server delays. It restores all sources in `finally` and finishes with a real production build. Do not edit or run another build concurrently. Measurements and build logs are ignored under `.next-lcp-results/`. The comparison holds stylesheet and hero priority changes constant, isolating the boundary structure. It uses dummy configuration and no real database; authentication requests to the dummy Supabase host can log DNS errors and are not production measurements.

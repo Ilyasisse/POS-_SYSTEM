@@ -2,15 +2,21 @@
 // Temporarily installs an SSR fixture, builds old/new boundary structures, restores
 // every source file in finally, then builds the real application. No database access.
 // npm install --prefix /tmp/menu-lcp-tools playwright-core @sparticuz/chromium
-// MENU_LCP_TOOL_DIR=/tmp/menu-lcp-tools node scripts/performance/menu-lcp.cjs
-const fs = require("node:fs");
-const path = require("node:path");
-const cp = require("node:child_process");
-const assert = require("node:assert/strict");
-const { pathToFileURL } = require("node:url");
+// MENU_LCP_TOOL_DIR=/tmp/menu-lcp-tools node scripts/performance/menu-lcp.mjs
+import fs from "node:fs";
+import path from "node:path";
+import cp from "node:child_process";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+
 const toolDir = process.env.MENU_LCP_TOOL_DIR;
 if (!toolDir) throw Error("Set MENU_LCP_TOOL_DIR to the browser tools install directory.");
-const { chromium } = require(path.join(toolDir, "node_modules/playwright-core"));
+const resolveTool = createRequire(path.resolve(toolDir, "package.json")).resolve;
+const { default: playwright } = await import(
+  pathToFileURL(resolveTool("playwright-core")).href
+);
+const { chromium } = playwright;
 const baselineCommit = "10415a1b01df0089d36cda1ab8cfee6b7a7f32ae";
 const outputDir = path.resolve(".next-lcp-results");
 fs.mkdirSync(outputDir, { recursive: true });

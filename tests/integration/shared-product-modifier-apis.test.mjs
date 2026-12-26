@@ -61,6 +61,7 @@ const sources = {
       payment: {create: async ({data}) => record("payment", data)},
     };
     exports.prisma = {
+      cafeSetting: {findUnique: async () => null},
       product: {findMany: async args => state.findProducts(args)},
       modifier: {findMany: async args => state.findModifiers(args)},
       staff: {

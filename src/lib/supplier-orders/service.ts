@@ -296,6 +296,8 @@ async function sendDueEmployeeMessages(
   let reminders = 0;
   for (const run of runs) {
     if (run.status === "SCHEDULED") {
+      // Commit the collecting state before processing this run’s recipients.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop
       await withDatabase((tx) =>
         tx.supplierOrderRun.updateMany({
           where: { id: run.id, status: "SCHEDULED" },
@@ -307,6 +309,8 @@ async function sendDueEmployeeMessages(
       if (recipient.status !== "PENDING") continue;
       const context = { ...recipient, run };
       if (!recipient.invitedAt) {
+        // Submit invitations one at a time to preserve WhatsApp request pacing.
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop
         if (await attemptEmployeeMessage(withDatabase, context, false, now))
           invitations += 1;
         continue;
@@ -483,6 +487,8 @@ async function finalizeDueRuns(
   );
   const counts = { created: 0, skipped: 0, failed: 0 };
   for (const candidate of due) {
+    // Finalize runs serially because they allocate purchase order numbers.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop
     const claimed = await withDatabase((tx) =>
       tx.supplierOrderRun.updateMany({
         where: {
@@ -527,6 +533,8 @@ async function sendFinalizedOrders(
     const order = run.purchaseOrder;
     if (!order) continue;
     const dedupeKey = `${run.id}:supplier-order`;
+    // Finish each supplier delivery and record its outcome before starting the next.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop
     const delivery = await withDatabase((tx) =>
       tx.supplierOrderWhatsAppDelivery.upsert({
         where: { dedupeKey },
@@ -636,9 +644,13 @@ export async function processScheduledSupplierOrders(
       supplierMessages: { sent: 0, failed: 0 },
     };
   }
+  // Invitations consume new runs. Finalization closes their response window before supplier delivery.
+  // react-doctor-disable-next-line react-doctor/async-parallel
   const runsCreated = await createDueRuns(withDatabase, now);
+  // react-doctor-disable-next-line react-doctor/server-sequential-independent-await
   const employeeMessages = await sendDueEmployeeMessages(withDatabase, now);
   const finalized = await finalizeDueRuns(withDatabase, now);
+  // react-doctor-disable-next-line react-doctor/server-sequential-independent-await
   const supplierMessages = await sendFinalizedOrders(withDatabase, now);
   return {
     enabled: true,

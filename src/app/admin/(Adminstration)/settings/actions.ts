@@ -2,14 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { Prisma } from "@prisma/client";
+import type { CafeSetting, Prisma } from "@prisma/client";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
 import { prisma } from "@/lib/prisma";
 import { parseTimeInput } from "@/lib/customer/online-ordering-hours";
 
-function auditValue(value: unknown) {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+function auditValue(value: CafeSetting): Prisma.InputJsonObject {
+  return {
+    ...value,
+    createdAt: value.createdAt.toISOString(),
+    updatedAt: value.updatedAt.toISOString(),
+  };
 }
 
 export async function saveOnlineOrderingHoursAction(formData: FormData) {
