@@ -1,17 +1,31 @@
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import {
+  getSupplierOrderSchedulerDatabase,
+  type WithSupplierOrderDatabase,
+} from "./scheduler-database";
 import { processScheduledSupplierOrders } from "./service";
 import {
   executeWithSupplierOrderSchedulerLease,
+  SUPPLIER_ORDER_SCHEDULER_LEASE_KEY,
   type SchedulerLeaseOperations,
 } from "./scheduler-lease";
 import { isWhatsAppEnabled } from "./whatsapp";
 
-const prismaSchedulerLease: SchedulerLeaseOperations = {
-  async tryAcquire({ key, ownerToken, leaseDurationMs }) {
-    const leaseDurationSeconds = Math.ceil(leaseDurationMs / 1000);
-    const rows = await prisma.$queryRaw<Array<{ ownerToken: string }>>(
-      Prisma.sql`
+export async function executeExclusiveSupplierOrderSchedulerOperation<T>(
+  process: (withDatabase: WithSupplierOrderDatabase) => Promise<T>,
+) {
+  const { cafeteriaId, withDatabase } =
+    await getSupplierOrderSchedulerDatabase();
+  const key =
+    cafeteriaId === null
+      ? SUPPLIER_ORDER_SCHEDULER_LEASE_KEY
+      : cafeteriaId + ":" + SUPPLIER_ORDER_SCHEDULER_LEASE_KEY;
+  const lease: SchedulerLeaseOperations = {
+    async tryAcquire({ key, ownerToken, leaseDurationMs }) {
+      const leaseDurationSeconds = Math.ceil(leaseDurationMs / 1000);
+      const rows = await withDatabase((transaction) =>
+        transaction.$queryRaw<Array<{ ownerToken: string }>>(
+          Prisma.sql`
         INSERT INTO "SchedulerLease" (
           "key",
           "ownerToken",
@@ -34,23 +48,24 @@ const prismaSchedulerLease: SchedulerLeaseOperations = {
         WHERE "SchedulerLease"."expiresAt" <= CURRENT_TIMESTAMP
         RETURNING "ownerToken"
       `,
-    );
-    return rows[0]?.ownerToken === ownerToken;
-  },
+        ),
+      );
+      return rows[0]?.ownerToken === ownerToken;
+    },
 
-  async release({ key, ownerToken }) {
-    await prisma.schedulerLease.deleteMany({
-      where: { key, ownerToken },
-    });
-  },
-};
+    async release({ key, ownerToken }) {
+      await withDatabase((transaction) =>
+        transaction.schedulerLease.deleteMany({
+          where: { key, ownerToken },
+        }),
+      );
+    },
+  };
 
-export function executeExclusiveSupplierOrderSchedulerOperation<T>(
-  process: () => Promise<T>,
-) {
   return executeWithSupplierOrderSchedulerLease({
-    lease: prismaSchedulerLease,
-    process,
+    lease,
+    key,
+    process: () => process(withDatabase),
   });
 }
 
