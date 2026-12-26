@@ -53,7 +53,8 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     return new Response(null, { status: 403, headers: photoHeaders });
 
   const { supplyId } = await params;
-  if (!isSupplyPhotoKey(request.nextUrl.searchParams.get("v")))
+  const requestedKey = request.nextUrl.searchParams.get("v");
+  if (!isSupplyPhotoKey(requestedKey))
     return new Response(null, { status: 404, headers: photoHeaders });
 
   try {
@@ -68,7 +69,12 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
       if (photo) {
         const headers = {
           ...photoHeaders,
-          "Cache-Control": "private, no-cache",
+          // A stale URL may serve the current photo. Cache only exact versions.
+          "Cache-Control":
+            requestedKey === supply.imageKey
+              ? "private, max-age=3600, must-revalidate"
+              : "private, no-cache",
+          Vary: "Cookie",
           ...(photo.etag && { ETag: photo.etag }),
           ...(photo.contentType === "image/svg+xml" && {
             "Content-Security-Policy":

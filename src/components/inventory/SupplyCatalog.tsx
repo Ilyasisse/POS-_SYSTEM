@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { INITIAL_SUPPLY_COUNT, SUPPLY_LOAD_MORE_COUNT } from "./catalog-pagination";
 import { stockLabels } from "./stock-labels";
 
 const stockColors = {
@@ -52,12 +53,14 @@ export default function SupplyCatalog<T extends CatalogSupply>({
   const searchId = useId();
   const [search, setSearch] = useState(initialSearch);
   const [filter, setFilter] = useState<(typeof stockFilters)[number]>(initialFilter);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_SUPPLY_COUNT);
   const term = search.trim().toLowerCase();
-  const visibleSupplies = supplies.filter(
+  const matchingSupplies = supplies.filter(
     (supply) =>
       (filter === "ALL" || supply.status === filter) &&
       (supply.name + " " + supply.unit).toLowerCase().includes(term),
   );
+  const visibleSupplies = matchingSupplies.slice(0, visibleCount);
 
   return (
     <section
@@ -91,7 +94,10 @@ export default function SupplyCatalog<T extends CatalogSupply>({
             className="bg-card h-10 rounded-full pl-9"
             placeholder="Search supplies…"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setVisibleCount(INITIAL_SUPPLY_COUNT);
+            }}
           />
         </div>
       </div>
@@ -104,7 +110,11 @@ export default function SupplyCatalog<T extends CatalogSupply>({
             variant={filter === status ? "default" : "outline"}
             className="rounded-full"
             aria-pressed={filter === status}
-            onClick={() => setFilter(status)}
+            onClick={() => {
+              if (filter === status) return;
+              setFilter(status);
+              setVisibleCount(INITIAL_SUPPLY_COUNT);
+            }}
           >
             {status === "ALL" ? "All supplies" : stockLabels[status]}
           </Button>
@@ -112,7 +122,9 @@ export default function SupplyCatalog<T extends CatalogSupply>({
       </div>
 
       <p role="status" className="text-muted-foreground mt-4 text-sm">
-        {visibleSupplies.length} {visibleSupplies.length === 1 ? "supply" : "supplies"}
+        {visibleSupplies.length < matchingSupplies.length
+          ? `${visibleSupplies.length} of ${matchingSupplies.length} supplies`
+          : `${visibleSupplies.length} ${visibleSupplies.length === 1 ? "supply" : "supplies"}`}
       </p>
       {visibleSupplies.length === 0 ? (
         <p className="border-border text-muted-foreground mt-2 rounded-2xl border border-dashed p-6 text-center text-sm">
@@ -176,6 +188,16 @@ export default function SupplyCatalog<T extends CatalogSupply>({
             );
           })}
         </div>
+      )}
+      {visibleSupplies.length < matchingSupplies.length && (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-3 w-full rounded-full"
+          onClick={() => setVisibleCount((count) => count + SUPPLY_LOAD_MORE_COUNT)}
+        >
+          Load more
+        </Button>
       )}
     </section>
   );

@@ -6,6 +6,10 @@ import { useEffect, useRef, useState, useTransition, type FormEvent } from "reac
 import { ArrowLeft, CheckCircle, History, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  INITIAL_SUPPLY_COUNT,
+  SUPPLY_LOAD_MORE_COUNT,
+} from "@/components/inventory/catalog-pagination";
 import SupplyPhoto from "@/components/inventory/SupplyPhoto";
 import { cn } from "@/lib/utils";
 import type { TakeSupplyResult } from "./actions";
@@ -45,6 +49,7 @@ export default function MobileInventory({
   const [selection, setSelection] = useState<MobileSupply | null>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("ALL");
+  const [visibleCount, setVisibleCount] = useState(INITIAL_SUPPLY_COUNT);
   const [success, setSuccess] = useState<{ date: string; result: Confirmed } | null>(null);
   const [changingDate, startDateChange] = useTransition();
   const root = useRef<HTMLElement>(null);
@@ -223,8 +228,17 @@ export default function MobileInventory({
                 backdated={date !== today}
                 search={search}
                 filter={filter}
-                setSearch={setSearch}
-                setFilter={setFilter}
+                visibleCount={visibleCount}
+                onLoadMore={() => setVisibleCount((count) => count + SUPPLY_LOAD_MORE_COUNT)}
+                setSearch={(value) => {
+                  setSearch(value);
+                  setVisibleCount(INITIAL_SUPPLY_COUNT);
+                }}
+                setFilter={(value) => {
+                  if (filter === value) return;
+                  setFilter(value);
+                  setVisibleCount(INITIAL_SUPPLY_COUNT);
+                }}
                 onSelect={(supply, id) => open("withdrawal", id, supply)}
               />
             )}
@@ -296,6 +310,8 @@ function MobileCatalog({
   backdated,
   search,
   filter,
+  visibleCount,
+  onLoadMore,
   setSearch,
   setFilter,
   onSelect,
@@ -305,16 +321,19 @@ function MobileCatalog({
   backdated: boolean;
   search: string;
   filter: Filter;
+  visibleCount: number;
+  onLoadMore: () => void;
   setSearch: (value: string) => void;
   setFilter: (value: Filter) => void;
   onSelect: SelectSupply;
 }) {
   const query = search.trim().toLowerCase();
-  const visible = supplies.filter(
+  const matchingSupplies = supplies.filter(
     (supply) =>
       (filter === "ALL" || supply.status === filter) &&
       (supply.name + " " + supply.unit).toLowerCase().includes(query),
   );
+  const visible = matchingSupplies.slice(0, visibleCount);
   return (
     <>
       {backdated && <p className={disabledText}>Availability shows current stock.</p>}
@@ -375,6 +394,16 @@ function MobileCatalog({
             : "No supplies are available."}
         </p>
       )}
+      {visible.length > 0 && (
+        <p role="status" className="sr-only">
+          {visible.length} of {matchingSupplies.length} supplies shown
+        </p>
+      )}
+      {visible.length < matchingSupplies.length && (
+        <Button type="button" variant="outline" className="min-h-11" onClick={onLoadMore}>
+          Load more
+        </Button>
+      )}
     </>
   );
 }
@@ -399,7 +428,13 @@ function MobileSupplyCard({
         onClick={() => onSelect(supply, id)}
         className="border-border bg-card focus-visible:outline-ring flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border text-left focus-visible:outline-2 focus-visible:outline-offset-2 enabled:cursor-pointer enabled:hover:border-amber-500"
       >
-        <SupplyPhoto supplyId={supply.id} imageKey={supply.imageKey} className="w-full" />
+        <SupplyPhoto
+          supplyId={supply.id}
+          imageKey={supply.imageKey}
+          className="w-full"
+          media="(width < 64rem)"
+          eager
+        />
         <span className="grid min-w-0 gap-1 p-2">
           <strong className="text-sm wrap-anywhere">{supply.name}</strong>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
