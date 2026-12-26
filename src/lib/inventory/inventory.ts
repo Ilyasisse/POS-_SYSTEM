@@ -3,6 +3,11 @@ import { Resend } from "resend";
 import { prisma } from "@/lib/prisma";
 import { decimalQuantity } from "@/lib/inventory/inventory-domain";
 import {
+  renderDailyInventoryDigest,
+  renderInventoryAlert,
+  type DailySupplyDigestItem as DigestEmailItem,
+} from "@/lib/inventory/inventory-email";
+import {
   appendStockEvent,
   deductSaleInventory,
 } from "@/lib/inventory/stock-ledger";
@@ -34,13 +39,7 @@ type InventoryTrackedItem = {
   inventoryAlertStatus: InventoryAlertStatus;
 };
 
-type DailySupplyDigestItem = {
-  id: string;
-  name: string;
-  unit: string;
-  stockQty: number;
-  lowStockThreshold: number;
-  inventoryAlertStatus: InventoryAlertStatus;
+type DailySupplyDigestItem = DigestEmailItem & {
   previousInventoryAlertStatus: InventoryAlertStatus;
 };
 
@@ -126,40 +125,6 @@ function getInventoryAlertStatusLabel(alert: InventoryAlert) {
 }
 
 /**
- * Escapes unsafe HTML characters before inserting text into email HTML.
- *
- * @param value - The text value to escape.
- * @returns The HTML-safe text value.
- */
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-/**
- * Formats the HTML email body for a single inventory alert.
- *
- * @param alert - The inventory alert to render.
- * @returns The HTML body for the alert email.
- */
-function formatInventoryAlertHtml(alert: InventoryAlert) {
-  const statusLabel = alert.status === "OUT" ? "OUT OF STOCK" : "LOW STOCK";
-
-  return `
-    <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #0f172a;">
-      <h2 style="margin: 0 0 12px;">Inventory Alert: ${statusLabel}</h2>
-      <p style="margin: 0 0 8px;"><strong>${alert.itemType}:</strong> ${alert.itemName}</p>
-      <p style="margin: 0 0 8px;"><strong>Current stock:</strong> ${alert.stockQty}</p>
-      <p style="margin: 0;"><strong>Low threshold:</strong> ${alert.lowStockThreshold}</p>
-    </div>
-  `;
-}
-
-/**
  * Sends immediate inventory alert emails for products or supplies that become LOW or OUT.
  *
  * @param alerts - The inventory alerts that should be delivered.
@@ -200,6 +165,7 @@ export async function sendInventoryAlerts(alerts: InventoryAlert[]) {
   }
 
   const resend = new Resend(apiKey);
+  const renderOptions = { now: new Date(), appBaseUrl: process.env.APP_BASE_URL };
   const results = await Promise.all(
     alerts.map(async (alert) => {
       try {
@@ -207,7 +173,7 @@ export async function sendInventoryAlerts(alerts: InventoryAlert[]) {
           from,
           to,
           subject: `Inventory Alert: ${getInventoryAlertStatusLabel(alert)}`,
-          html: formatInventoryAlertHtml(alert),
+          ...renderInventoryAlert(alert, renderOptions),
         });
 
         if (result.error) {
@@ -240,60 +206,6 @@ export async function sendInventoryAlerts(alerts: InventoryAlert[]) {
     failed: alerts.length - sent,
     skipped: false,
   };
-}
-
-/**
- * Formats the HTML email body for the daily internal supply inventory digest.
- *
- * @param items - The supply inventory items to include in the digest.
- * @returns The HTML body for the daily digest email.
- */
-function formatDailyInventoryDigestHtml(items: DailySupplyDigestItem[]) {
-  const alertItems = items.filter(
-    (item) =>
-      item.inventoryAlertStatus === "LOW" ||
-      item.inventoryAlertStatus === "OUT",
-  );
-
-  if (alertItems.length === 0) {
-    return `
-      <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #0f172a;">
-        <h2 style="margin: 0 0 12px;">Daily Inventory Alert</h2>
-        <p style="margin: 0;">All internal supplies are OK.</p>
-      </div>
-    `;
-  }
-
-  const rows = alertItems
-    .map(
-      (item) => `
-        <tr>
-          <td style="border-bottom: 1px solid #e2e8f0; padding: 8px;">${escapeHtml(item.name)}</td>
-          <td style="border-bottom: 1px solid #e2e8f0; padding: 8px;">${escapeHtml(item.inventoryAlertStatus)}</td>
-          <td style="border-bottom: 1px solid #e2e8f0; padding: 8px;">${item.stockQty} ${escapeHtml(item.unit)}</td>
-          <td style="border-bottom: 1px solid #e2e8f0; padding: 8px;">${item.lowStockThreshold} ${escapeHtml(item.unit)}</td>
-        </tr>
-      `,
-    )
-    .join("");
-
-  return `
-    <div style="font-family: Arial, sans-serif; line-height: 1.5; color: #0f172a;">
-      <h2 style="margin: 0 0 12px;">Daily Inventory Alert</h2>
-      <p style="margin: 0 0 12px;">The following internal supplies are low or out of stock.</p>
-      <table style="border-collapse: collapse; width: 100%;">
-        <thead>
-          <tr>
-            <th align="left" style="border-bottom: 2px solid #cbd5e1; padding: 8px;">Item</th>
-            <th align="left" style="border-bottom: 2px solid #cbd5e1; padding: 8px;">Status</th>
-            <th align="left" style="border-bottom: 2px solid #cbd5e1; padding: 8px;">Current stock</th>
-            <th align="left" style="border-bottom: 2px solid #cbd5e1; padding: 8px;">Low threshold</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
-  `;
 }
 
 /**
@@ -370,7 +282,10 @@ export async function sendDailyInventorySupplyDigest() {
     from,
     to,
     subject: "Daily Inventory Alert",
-    html: formatDailyInventoryDigestHtml(items),
+    ...renderDailyInventoryDigest(items, {
+      now: new Date(),
+      appBaseUrl: process.env.APP_BASE_URL,
+    }),
   });
 
   return {
