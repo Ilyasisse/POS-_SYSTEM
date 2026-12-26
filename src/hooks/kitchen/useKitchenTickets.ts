@@ -151,6 +151,7 @@ export function useKitchenTickets(options?: UseKitchenTicketsOptions) {
         return;
       }
 
+      setStatusMessage("");
       setTickets((current) =>
         current.map((ticket) =>
           ticket.id === id
