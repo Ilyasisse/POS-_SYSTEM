@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
 import {
   calculateSupplierPurchaseOrderLineTotal,
   calculateSupplierPurchaseOrderTotal,
 } from "@/lib/suppliers/purchase-orders";
 import { assertWhatsAppPdfSize, purchaseOrderPdfMediaPath } from "./pdf-access";
 import { generatePurchaseOrderPdf } from "./purchase-order-pdf";
+import type { WithSupplierOrderDatabase } from "./scheduler-database";
 import {
   purchaseOrderPdfInclude,
   purchaseOrderPdfInput,
@@ -59,29 +59,34 @@ function money(value: Prisma.Decimal.Value) {
   })}`;
 }
 
-async function createDueRuns(now: Date) {
-  const schedules = await prisma.supplierOrderSchedule.findMany({
-    where: { deletedAt: null, isActive: true, nextInviteAt: { lte: now } },
-    include: {
-      supplier: {
-        select: { id: true, name: true, phone: true, isActive: true },
-      },
-      recipients: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              fullName: true,
-              phoneNumber: true,
-              isActive: true,
+async function createDueRuns(
+  withDatabase: WithSupplierOrderDatabase,
+  now: Date,
+) {
+  const schedules = await withDatabase((tx) =>
+    tx.supplierOrderSchedule.findMany({
+      where: { deletedAt: null, isActive: true, nextInviteAt: { lte: now } },
+      include: {
+        supplier: {
+          select: { id: true, name: true, phone: true, isActive: true },
+        },
+        recipients: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                fullName: true,
+                phoneNumber: true,
+                isActive: true,
+              },
             },
           },
         },
+        _count: { select: { runs: true } },
       },
-      _count: { select: { runs: true } },
-    },
-    take: 50,
-  });
+      take: 50,
+    }),
+  );
   let created = 0;
   for (const schedule of schedules) {
     const inviteAt = schedule.nextInviteAt;
@@ -133,7 +138,7 @@ async function createDueRuns(now: Date) {
       };
     });
 
-    const didCreate = await prisma.$transaction(
+    const didCreate = await withDatabase(
       async (tx) => {
         const claimed = await tx.supplierOrderSchedule.updateMany({
           where: {
@@ -174,6 +179,7 @@ async function createDueRuns(now: Date) {
 }
 
 async function attemptEmployeeMessage(
+  withDatabase: WithSupplierOrderDatabase,
   recipient: {
     id: string;
     runId: string;
@@ -187,18 +193,20 @@ async function attemptEmployeeMessage(
 ) {
   const sequence = reminder ? recipient.reminderCount + 1 : 0;
   const dedupeKey = `${recipient.runId}:${reminder ? "reminder" : "invitation"}:${recipient.id}:${sequence}`;
-  const delivery = await prisma.supplierOrderWhatsAppDelivery.upsert({
-    where: { dedupeKey },
-    create: {
-      runId: recipient.runId,
-      recipientId: recipient.id,
-      dedupeKey,
-      type: reminder ? "REMINDER" : "INVITATION",
-      recipientPhone: recipient.phone,
-      provider: "TWILIO",
-    },
-    update: {},
-  });
+  const delivery = await withDatabase((tx) =>
+    tx.supplierOrderWhatsAppDelivery.upsert({
+      where: { dedupeKey },
+      create: {
+        runId: recipient.runId,
+        recipientId: recipient.id,
+        dedupeKey,
+        type: reminder ? "REMINDER" : "INVITATION",
+        recipientPhone: recipient.phone,
+        provider: "TWILIO",
+      },
+      update: {},
+    }),
+  );
   if (
     delivery.status === "ACCEPTED" ||
     delivery.status === "DELIVERED" ||
@@ -226,8 +234,8 @@ async function attemptEmployeeMessage(
       token: deriveRecipientToken(recipient.id, linkSecret()),
       reminder,
     });
-    await prisma.$transaction([
-      prisma.supplierOrderWhatsAppDelivery.update({
+    await withDatabase(async (tx) => {
+      await tx.supplierOrderWhatsAppDelivery.update({
         where: { id: delivery.id },
         data: {
           status: "ACCEPTED",
@@ -239,58 +247,72 @@ async function attemptEmployeeMessage(
           failedAt: null,
           errorMessage: null,
         },
-      }),
-      prisma.supplierOrderRunRecipient.update({
+      });
+      await tx.supplierOrderRunRecipient.update({
         where: { id: recipient.id },
         data: reminder
           ? { lastReminderAt: now, reminderCount: { increment: 1 } }
           : { invitedAt: now },
-      }),
-    ]);
+      });
+    });
     return true;
   } catch (error) {
-    await prisma.supplierOrderWhatsAppDelivery.update({
-      where: { id: delivery.id },
-      data: {
-        status: "FAILED",
-        attempts: { increment: 1 },
-        lastAttemptAt: now,
-        failedAt: now,
-        errorMessage:
-          error instanceof Error
-            ? error.message.slice(0, 1000)
-            : "WhatsApp delivery failed.",
-      },
-    });
+    await withDatabase((tx) =>
+      tx.supplierOrderWhatsAppDelivery.update({
+        where: { id: delivery.id },
+        data: {
+          status: "FAILED",
+          attempts: { increment: 1 },
+          lastAttemptAt: now,
+          failedAt: now,
+          errorMessage:
+            error instanceof Error
+              ? error.message.slice(0, 1000)
+              : "WhatsApp delivery failed.",
+        },
+      }),
+    );
     return false;
   }
 }
 
-async function sendDueEmployeeMessages(now: Date) {
-  const runs = await prisma.supplierOrderRun.findMany({
-    where: {
-      schedule: { deletedAt: null },
-      status: { in: ["SCHEDULED", "COLLECTING"] },
-      inviteAt: { lte: now },
-      supplierSendAt: { gt: now },
-    },
-    include: { recipients: true },
-    take: 50,
-  });
+async function sendDueEmployeeMessages(
+  withDatabase: WithSupplierOrderDatabase,
+  now: Date,
+) {
+  const runs = await withDatabase((tx) =>
+    tx.supplierOrderRun.findMany({
+      where: {
+        schedule: { deletedAt: null },
+        status: { in: ["SCHEDULED", "COLLECTING"] },
+        inviteAt: { lte: now },
+        supplierSendAt: { gt: now },
+      },
+      include: { recipients: true },
+      take: 50,
+    }),
+  );
   let invitations = 0;
   let reminders = 0;
   for (const run of runs) {
     if (run.status === "SCHEDULED") {
-      await prisma.supplierOrderRun.updateMany({
-        where: { id: run.id, status: "SCHEDULED" },
-        data: { status: "COLLECTING" },
-      });
+      // Commit the collecting state before processing this run’s recipients.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop
+      await withDatabase((tx) =>
+        tx.supplierOrderRun.updateMany({
+          where: { id: run.id, status: "SCHEDULED" },
+          data: { status: "COLLECTING" },
+        }),
+      );
     }
     for (const recipient of run.recipients) {
       if (recipient.status !== "PENDING") continue;
       const context = { ...recipient, run };
       if (!recipient.invitedAt) {
-        if (await attemptEmployeeMessage(context, false, now)) invitations += 1;
+        // Submit invitations one at a time to preserve WhatsApp request pacing.
+        // react-doctor-disable-next-line react-doctor/async-await-in-loop
+        if (await attemptEmployeeMessage(withDatabase, context, false, now))
+          invitations += 1;
         continue;
       }
       if (
@@ -303,16 +325,21 @@ async function sendDueEmployeeMessages(now: Date) {
           now,
         })
       ) {
-        if (await attemptEmployeeMessage(context, true, now)) reminders += 1;
+        if (await attemptEmployeeMessage(withDatabase, context, true, now))
+          reminders += 1;
       }
     }
   }
   return { invitations, reminders };
 }
 
-async function finalizeRun(runId: string, now: Date) {
+async function finalizeRun(
+  withDatabase: WithSupplierOrderDatabase,
+  runId: string,
+  now: Date,
+) {
   try {
-    const result = await prisma.$transaction(
+    const result = await withDatabase(
       async (tx) => {
         const run = await tx.supplierOrderRun.findFirst({
           where: {
@@ -426,43 +453,54 @@ async function finalizeRun(runId: string, now: Date) {
     );
     return result;
   } catch (error) {
-    await prisma.supplierOrderRun.update({
-      where: { id: runId },
-      data: {
-        status: "FAILED",
-        finalizedAt: now,
-        failureReason:
-          error instanceof Error
-            ? error.message.slice(0, 1000)
-            : "Purchase order finalization failed.",
-      },
-    });
+    await withDatabase((tx) =>
+      tx.supplierOrderRun.update({
+        where: { id: runId },
+        data: {
+          status: "FAILED",
+          finalizedAt: now,
+          failureReason:
+            error instanceof Error
+              ? error.message.slice(0, 1000)
+              : "Purchase order finalization failed.",
+        },
+      }),
+    );
     return "failed" as const;
   }
 }
 
-async function finalizeDueRuns(now: Date) {
-  const due = await prisma.supplierOrderRun.findMany({
-    where: {
-      schedule: { deletedAt: null },
-      status: { in: ["SCHEDULED", "COLLECTING"] },
-      supplierSendAt: { lte: now },
-    },
-    select: { id: true },
-    take: 50,
-  });
-  const counts = { created: 0, skipped: 0, failed: 0 };
-  for (const candidate of due) {
-    const claimed = await prisma.supplierOrderRun.updateMany({
+async function finalizeDueRuns(
+  withDatabase: WithSupplierOrderDatabase,
+  now: Date,
+) {
+  const due = await withDatabase((tx) =>
+    tx.supplierOrderRun.findMany({
       where: {
-        id: candidate.id,
         schedule: { deletedAt: null },
         status: { in: ["SCHEDULED", "COLLECTING"] },
+        supplierSendAt: { lte: now },
       },
-      data: { status: "FINALIZING" },
-    });
+      select: { id: true },
+      take: 50,
+    }),
+  );
+  const counts = { created: 0, skipped: 0, failed: 0 };
+  for (const candidate of due) {
+    // Finalize runs serially because they allocate purchase order numbers.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop
+    const claimed = await withDatabase((tx) =>
+      tx.supplierOrderRun.updateMany({
+        where: {
+          id: candidate.id,
+          schedule: { deletedAt: null },
+          status: { in: ["SCHEDULED", "COLLECTING"] },
+        },
+        data: { status: "FINALIZING" },
+      }),
+    );
     if (claimed.count !== 1) continue;
-    const result = await finalizeRun(candidate.id, now);
+    const result = await finalizeRun(withDatabase, candidate.id, now);
     if (result === "created") counts.created += 1;
     if (result === "skipped") counts.skipped += 1;
     if (result === "failed") counts.failed += 1;
@@ -470,42 +508,53 @@ async function finalizeDueRuns(now: Date) {
   return counts;
 }
 
-async function sendFinalizedOrders(now: Date) {
-  const runs = await prisma.supplierOrderRun.findMany({
-    where: {
-      schedule: { deletedAt: null },
-      status: "FINALIZING",
-      purchaseOrderId: { not: null },
-    },
-    include: {
-      purchaseOrder: {
-        include: purchaseOrderPdfInclude,
+async function sendFinalizedOrders(
+  withDatabase: WithSupplierOrderDatabase,
+  now: Date,
+) {
+  const runs = await withDatabase((tx) =>
+    tx.supplierOrderRun.findMany({
+      where: {
+        schedule: { deletedAt: null },
+        status: "FINALIZING",
+        purchaseOrderId: { not: null },
       },
-    },
-    take: 25,
-  });
+      include: {
+        purchaseOrder: {
+          include: purchaseOrderPdfInclude,
+        },
+      },
+      take: 25,
+    }),
+  );
   let sent = 0;
   let failed = 0;
   for (const run of runs) {
     const order = run.purchaseOrder;
     if (!order) continue;
     const dedupeKey = `${run.id}:supplier-order`;
-    const delivery = await prisma.supplierOrderWhatsAppDelivery.upsert({
-      where: { dedupeKey },
-      create: {
-        runId: run.id,
-        dedupeKey,
-        type: "SUPPLIER_ORDER",
-        recipientPhone: run.supplierPhone,
-        provider: "TWILIO",
-      },
-      update: {},
-    });
+    // Finish each supplier delivery and record its outcome before starting the next.
+    // react-doctor-disable-next-line react-doctor/async-await-in-loop
+    const delivery = await withDatabase((tx) =>
+      tx.supplierOrderWhatsAppDelivery.upsert({
+        where: { dedupeKey },
+        create: {
+          runId: run.id,
+          dedupeKey,
+          type: "SUPPLIER_ORDER",
+          recipientPhone: run.supplierPhone,
+          provider: "TWILIO",
+        },
+        update: {},
+      }),
+    );
     if (["ACCEPTED", "DELIVERED", "READ"].includes(delivery.status)) {
-      await prisma.supplierOrderRun.update({
-        where: { id: run.id },
-        data: { status: "SENT" },
-      });
+      await withDatabase((tx) =>
+        tx.supplierOrderRun.update({
+          where: { id: run.id },
+          data: { status: "SENT" },
+        }),
+      );
       continue;
     }
     if (
@@ -530,8 +579,8 @@ async function sendFinalizedOrders(now: Date) {
         deliveryDate: dateLabel(order.expectedDeliveryDate),
         total: money(order.totalAmount),
       });
-      await prisma.$transaction([
-        prisma.supplierOrderWhatsAppDelivery.update({
+      await withDatabase(async (tx) => {
+        await tx.supplierOrderWhatsAppDelivery.update({
           where: { id: delivery.id },
           data: {
             status: "ACCEPTED",
@@ -544,12 +593,12 @@ async function sendFinalizedOrders(now: Date) {
             failedAt: null,
             errorMessage: null,
           },
-        }),
-        prisma.supplierOrderRun.update({
+        });
+        await tx.supplierOrderRun.update({
           where: { id: run.id },
           data: { status: "SENT", failureReason: null },
-        }),
-      ]);
+        });
+      });
       sent += 1;
     } catch (error) {
       const attempts = delivery.attempts + 1;
@@ -557,8 +606,8 @@ async function sendFinalizedOrders(now: Date) {
         error instanceof Error
           ? error.message.slice(0, 1000)
           : "Supplier WhatsApp delivery failed.";
-      await prisma.$transaction([
-        prisma.supplierOrderWhatsAppDelivery.update({
+      await withDatabase(async (tx) => {
+        await tx.supplierOrderWhatsAppDelivery.update({
           where: { id: delivery.id },
           data: {
             status: "FAILED",
@@ -567,23 +616,24 @@ async function sendFinalizedOrders(now: Date) {
             failedAt: now,
             errorMessage: message,
           },
-        }),
-        ...(attempts >= MAX_DELIVERY_ATTEMPTS
-          ? [
-              prisma.supplierOrderRun.update({
-                where: { id: run.id },
-                data: { status: "FAILED", failureReason: message },
-              }),
-            ]
-          : []),
-      ]);
+        });
+        if (attempts >= MAX_DELIVERY_ATTEMPTS) {
+          await tx.supplierOrderRun.update({
+            where: { id: run.id },
+            data: { status: "FAILED", failureReason: message },
+          });
+        }
+      });
       failed += 1;
     }
   }
   return { sent, failed };
 }
 
-export async function processScheduledSupplierOrders(now = new Date()) {
+export async function processScheduledSupplierOrders(
+  withDatabase: WithSupplierOrderDatabase,
+  now = new Date(),
+) {
   if (!isWhatsAppEnabled()) {
     return {
       enabled: false,
@@ -596,12 +646,12 @@ export async function processScheduledSupplierOrders(now = new Date()) {
   }
   // Invitations consume new runs. Finalization closes their response window before supplier delivery.
   // react-doctor-disable-next-line react-doctor/async-parallel
-  const runsCreated = await createDueRuns(now);
+  const runsCreated = await createDueRuns(withDatabase, now);
   // react-doctor-disable-next-line react-doctor/server-sequential-independent-await
-  const employeeMessages = await sendDueEmployeeMessages(now);
-  const finalized = await finalizeDueRuns(now);
+  const employeeMessages = await sendDueEmployeeMessages(withDatabase, now);
+  const finalized = await finalizeDueRuns(withDatabase, now);
   // react-doctor-disable-next-line react-doctor/server-sequential-independent-await
-  const supplierMessages = await sendFinalizedOrders(now);
+  const supplierMessages = await sendFinalizedOrders(withDatabase, now);
   return {
     enabled: true,
     runsCreated,

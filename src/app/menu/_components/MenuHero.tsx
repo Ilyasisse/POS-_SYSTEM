@@ -11,6 +11,7 @@ export default function MenuHero({ heroImage }: { heroImage: string }) {
           aria-hidden="true"
           fill
           priority
+          fetchPriority="high"
           sizes="100vw"
           className="h-full w-full object-cover object-[57%_center] sm:object-center lg:object-[50%_center]"
         />
