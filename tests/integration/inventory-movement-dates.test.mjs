@@ -37,6 +37,9 @@ const dates = load("src/lib/inventory/movement-date.ts", {
   }),
 });
 const context = load("src/lib/inventory/cafeteria-context.ts");
+const inventoryEmail = load("src/lib/inventory/inventory-email.ts", {
+  "@/lib/reports/reporting-calendar": load("src/lib/reports/reporting-calendar.ts"),
+});
 const migration = readFileSync(
   "prisma/migrations/20261118054712_inventory_movement_dates/migration.sql",
   "utf8",
@@ -159,6 +162,7 @@ async function fixture({ omitContext = false, failMovement = false, actorId = "s
   const inventory = load("src/lib/inventory/inventory.ts", {
     "@prisma/client": client,
     resend: {},
+    "@/lib/inventory/inventory-email": inventoryEmail,
     "@/lib/prisma": { prisma },
     "@/lib/inventory/inventory-domain": domain,
     "@/lib/inventory/stock-ledger": ledger,
