@@ -242,7 +242,8 @@ test("revalidates stored image bytes using HTTP entity tags and one metadata rea
 
   const first = await f.request("GET", "fiin", imageKey);
   assert.equal(first.status, 200);
-  assert.equal(first.headers.get("cache-control"), "private, no-cache");
+  assert.equal(first.headers.get("cache-control"), "private, max-age=3600, must-revalidate");
+  assert.equal(first.headers.get("vary"), "Cookie");
   assert.equal(first.headers.get("content-type"), "image/png");
   assert.deepEqual(Buffer.from(await first.arrayBuffer()), bytes);
   const etag = first.headers.get("etag");
@@ -255,7 +256,8 @@ test("revalidates stored image bytes using HTTP entity tags and one metadata rea
   for (const validator of [etag, "W/" + etag, ', "other,tag", W/' + etag + ",", "*"]) {
     const unchanged = await f.request("GET", "fiin", imageKey, undefined, validator);
     assert.equal(unchanged.status, 304);
-    assert.equal(unchanged.headers.get("cache-control"), "private, no-cache");
+    assert.equal(unchanged.headers.get("cache-control"), first.headers.get("cache-control"));
+    assert.equal(unchanged.headers.get("vary"), "Cookie");
     assert.equal(unchanged.headers.get("etag"), etag);
     assert.equal(unchanged.body, null);
     assert.deepEqual(
@@ -294,6 +296,7 @@ test("serves replacements and reports deletions at the original image URL", asyn
   const { imageKey: replacementKey } = await replaced.json();
   const updated = await f.request("GET", "fiin", originalKey, undefined, originalTag);
   assert.equal(updated.status, 200);
+  assert.equal(updated.headers.get("cache-control"), "private, no-cache");
   assert.notEqual(updated.headers.get("etag"), originalTag);
   assert.deepEqual(Buffer.from(await updated.arrayBuffer()), bytes);
   const replacementTag = updated.headers.get("etag");
