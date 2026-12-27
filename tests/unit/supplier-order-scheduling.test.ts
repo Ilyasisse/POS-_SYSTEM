@@ -523,7 +523,7 @@ test("locks scheduler, Supabase HTTP, and Vercel duration configuration", () => 
 });
 
 test("soft-deletes supplier-order schedules while preserving their audit history", () => {
-  const schema = readFileSync("prisma/schema.prisma", "utf8");
+  const schema = readFileSync("prisma/models/supplier-ordering.prisma", "utf8");
   assert.match(
     schema,
     /model SupplierOrderSchedule \{[\s\S]*deletedAt\s+DateTime\?/,
