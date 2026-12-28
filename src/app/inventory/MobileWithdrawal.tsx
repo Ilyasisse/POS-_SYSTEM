@@ -5,6 +5,7 @@ import { ArrowLeft, Check, Minus, Package, Plus } from "lucide-react";
 import SupplyPhoto from "@/components/inventory/SupplyPhoto";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import type { TakeSupplyResult } from "./actions";
 import {
   steppedWithdrawal,
@@ -12,6 +13,7 @@ import {
   withdrawalPreview,
   type MobileSupply,
 } from "./mobile-inventory-data";
+import styles from "./loading.module.css";
 
 export default function MobileWithdrawal({
   supply,
@@ -112,6 +114,7 @@ export default function MobileWithdrawal({
             supplyId={supply.id}
             imageKey={supply.imageKey}
             className="rounded-xl"
+            loadingClassName={styles.wave}
             eager
           />
           <p className="mt-2 font-semibold wrap-anywhere">{supply.name}</p>
@@ -171,7 +174,11 @@ export default function MobileWithdrawal({
         <Button
           type="submit"
           disabled={pending || uncertain || !canSubmit || !!preview.error || !!fieldError}
-          className="min-h-11 w-full rounded-xl bg-amber-400 font-bold text-neutral-950 hover:bg-amber-300"
+          aria-busy={pending}
+          className={cn(
+            "min-h-11 w-full rounded-xl bg-amber-400 font-bold text-neutral-950 hover:bg-amber-300",
+            pending && styles.wave,
+          )}
         >
           <Check aria-hidden="true" />
           {pending ? "Confirming…" : "Confirm withdrawal"}
