@@ -1,11 +1,11 @@
-import { InventoryAlertStatus, Prisma } from "@prisma/client";
+import { type InventoryAlertStatus, Prisma } from "@prisma/client";
 import { Resend } from "resend";
 import { prisma } from "@/lib/prisma";
 import { decimalQuantity } from "@/lib/inventory/inventory-domain";
-import {
-  appendStockEvent,
-  deductSaleInventory,
-} from "@/lib/inventory/stock-ledger";
+import { appendStockEvent, deductSaleInventory } from "@/lib/inventory/stock-ledger";
+
+import { getInventoryAlertStatus } from "./stock-status";
+export { getInventoryAlertStatus } from "./stock-status";
 
 export type InventorySaleLine = {
   productId: string;
@@ -15,6 +15,7 @@ export type InventorySaleLine = {
 export type InventoryAlert = {
   itemName: string;
   itemType: "Product" | "Supply";
+  supplyId?: string;
   status: InventoryAlertStatus;
   stockQty: number;
   lowStockThreshold: number;
@@ -41,7 +42,6 @@ type DailySupplyDigestItem = {
   stockQty: number;
   lowStockThreshold: number;
   inventoryAlertStatus: InventoryAlertStatus;
-  previousInventoryAlertStatus: InventoryAlertStatus;
 };
 
 /**
@@ -52,30 +52,6 @@ type DailySupplyDigestItem = {
  */
 function toValidQuantity(value: number | Prisma.Decimal) {
   return Number(decimalQuantity(value));
-}
-
-/**
- * Calculates the inventory alert status for a stock quantity and low-stock threshold.
- *
- * @param stockQty - The current stock quantity.
- * @param lowStockThreshold - The threshold that marks an item as low stock.
- * @returns The current inventory alert status.
- */
-export function getInventoryAlertStatus(
-  stockQty: number | Prisma.Decimal,
-  lowStockThreshold: number | Prisma.Decimal,
-): InventoryAlertStatus {
-  const stock = new Prisma.Decimal(stockQty);
-  const threshold = new Prisma.Decimal(lowStockThreshold);
-  if (stock.lte(0)) {
-    return "OUT";
-  }
-
-  if (threshold.gt(0) && stock.lte(threshold)) {
-    return "LOW";
-  }
-
-  return "OK";
 }
 
 /**
@@ -96,6 +72,7 @@ function buildInventoryAlert(
   nextStockQty: number | Prisma.Decimal,
   nextLowStockThreshold: number | Prisma.Decimal,
   delta: number,
+  supplyId?: string,
 ): { status: InventoryAlertStatus; alert: InventoryAlert | null } {
   const status = getInventoryAlertStatus(nextStockQty, nextLowStockThreshold);
   const shouldAlert =
@@ -107,6 +84,7 @@ function buildInventoryAlert(
       ? {
           itemName,
           itemType,
+          ...(supplyId && { supplyId }),
           status,
           stockQty: Number(nextStockQty),
           lowStockThreshold: Number(nextLowStockThreshold),
@@ -165,7 +143,28 @@ function formatInventoryAlertHtml(alert: InventoryAlert) {
  * @param alerts - The inventory alerts that should be delivered.
  * @returns The email delivery summary.
  */
+const supplyEmailEligibility = {
+  isActive: true,
+  trackStock: true,
+  lowStockAlertsEnabled: true,
+};
+
 export async function sendInventoryAlerts(alerts: InventoryAlert[]) {
+  const supplyIds = alerts.flatMap((alert) => (alert.supplyId ? [alert.supplyId] : []));
+  if (supplyIds.length) {
+    const eligible = await prisma.inventorySupply.findMany({
+      where: { ...supplyEmailEligibility, id: { in: supplyIds } },
+      select: { id: true, inventoryAlertStatus: true },
+    });
+    const statuses = new Map(eligible.map((supply) => [supply.id, supply.inventoryAlertStatus]));
+    alerts = alerts.filter(
+      (alert) =>
+        alert.itemType === "Product" ||
+        (alert.supplyId && statuses.get(alert.supplyId) === alert.status),
+    );
+  } else {
+    alerts = alerts.filter((alert) => alert.itemType === "Product");
+  }
   if (alerts.length === 0) {
     return {
       attempted: 0,
@@ -303,9 +302,7 @@ function formatDailyInventoryDigestHtml(items: DailySupplyDigestItem[]) {
  */
 export async function sendDailyInventorySupplyDigest() {
   const supplies = await prisma.inventorySupply.findMany({
-    where: {
-      isActive: true,
-    },
+    where: supplyEmailEligibility,
     orderBy: [{ stockQty: "asc" }, { name: "asc" }],
     select: {
       id: true,
@@ -313,7 +310,6 @@ export async function sendDailyInventorySupplyDigest() {
       unit: true,
       stockQty: true,
       lowStockThreshold: true,
-      inventoryAlertStatus: true,
     },
   });
 
@@ -321,25 +317,12 @@ export async function sendDailyInventorySupplyDigest() {
     ...supply,
     stockQty: toValidQuantity(supply.stockQty),
     lowStockThreshold: toValidQuantity(supply.lowStockThreshold),
-    previousInventoryAlertStatus: supply.inventoryAlertStatus,
-    inventoryAlertStatus: getInventoryAlertStatus(
-      Number(supply.stockQty),
-      Number(supply.lowStockThreshold),
-    ),
+    inventoryAlertStatus: getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold),
   }));
 
-  await Promise.all(
-    items.flatMap((item) =>
-      item.inventoryAlertStatus === item.previousInventoryAlertStatus
-        ? []
-        : [
-            prisma.inventorySupply.update({
-              where: { id: item.id },
-              data: { inventoryAlertStatus: item.inventoryAlertStatus },
-            }),
-          ],
-    ),
-  );
+  if (!items.length) {
+    return { sent: false, lowStockCount: 0, outOfStockCount: 0, reason: "no_eligible_supplies" };
+  }
 
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.INVENTORY_ALERT_EMAIL_FROM;
@@ -366,12 +349,13 @@ export async function sendDailyInventorySupplyDigest() {
 
   const resend = new Resend(apiKey);
 
-  await resend.emails.send({
+  const result = await resend.emails.send({
     from,
     to,
     subject: "Daily Inventory Alert",
     html: formatDailyInventoryDigestHtml(items),
   });
+  if (result.error) throw new Error(result.error.message);
 
   return {
     sent: true,
@@ -423,9 +407,11 @@ export async function deductProductInventoryForSale(
       },
     }),
     tx.inventorySupply.findMany({
-      where: { id: { in: supplyIds } },
+      where: { id: { in: supplyIds }, trackStock: true },
       select: {
         id: true,
+        isActive: true,
+        lowStockAlertsEnabled: true,
         name: true,
         stockQty: true,
         lowStockThreshold: true,
@@ -450,8 +436,11 @@ export async function deductProductInventoryForSale(
       stockQty,
       lowStockThreshold,
       -1,
+      item.itemType === "Supply" ? item.id : undefined,
     );
-    if (alert) alerts.push(alert);
+    if (alert && (item.itemType === "Product" || (item.isActive && item.lowStockAlertsEnabled))) {
+      alerts.push(alert);
+    }
     if (item.itemType === "Product") {
       return tx.product.update({
         where: { id: item.id },
@@ -557,12 +546,16 @@ export async function setSupplyInventoryLevel(
   actorUserId?: string | null,
   occurredAt = new Date(),
   movementId?: string,
+  suppressEmail = false,
 ) {
   const supply = await tx.inventorySupply.findUnique({
     where: { id: supplyId },
     select: {
       id: true,
       name: true,
+      isActive: true,
+      trackStock: true,
+      lowStockAlertsEnabled: true,
       unit: true,
       stockQty: true,
       lowStockThreshold: true,
@@ -577,6 +570,8 @@ export async function setSupplyInventoryLevel(
     throw new Error("Supply not found.");
   }
 
+  if (!supply.trackStock) throw new Error("Stock is not tracked for this supply.");
+
   const quantityBeforeDecimal = decimalQuantity(supply.stockQty);
   const quantityAfterDecimal = decimalQuantity(nextStockQty);
   const deltaDecimal = quantityAfterDecimal.sub(quantityBeforeDecimal);
@@ -589,6 +584,7 @@ export async function setSupplyInventoryLevel(
     quantityAfterDecimal,
     lowStockThreshold,
     delta,
+    supply.id,
   );
   const forcedZeroStockAlert =
     status === "OUT" &&
@@ -600,6 +596,7 @@ export async function setSupplyInventoryLevel(
       ? {
           itemName: supply.name,
           itemType: "Supply" as const,
+          supplyId: supply.id,
           status,
           stockQty: Number(quantityAfterDecimal),
           lowStockThreshold: Number(lowStockThreshold),
@@ -607,7 +604,7 @@ export async function setSupplyInventoryLevel(
       : null);
 
   await tx.inventorySupply.update({
-    where: { id: supply.id },
+    where: { id: supply.id, trackStock: true },
     data: { lowStockThreshold, inventoryAlertStatus: status },
   });
 
@@ -626,6 +623,7 @@ export async function setSupplyInventoryLevel(
       data: {
         ...(movementId && { id: movementId }),
         supplyId: supply.id,
+        actorUserId,
         occurredAt,
         itemName: `${supply.name} (${supply.unit})`,
         itemType: "Supply",
@@ -641,5 +639,7 @@ export async function setSupplyInventoryLevel(
     });
   }
 
-  return supplyAlert ? [supplyAlert] : [];
+  return supplyAlert && supply.isActive && supply.lowStockAlertsEnabled && !suppressEmail
+    ? [supplyAlert]
+    : [];
 }

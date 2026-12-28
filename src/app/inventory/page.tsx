@@ -80,7 +80,18 @@ export default async function InventoryPage({
       return Promise.all([
         tx.inventorySupply.findMany({
           where: { ...supplyScope, isActive: true },
-          orderBy: [{ stockQty: "asc" }, { name: "asc" }],
+          orderBy: [{ trackStock: "desc" }, { name: "asc" }],
+          select: {
+            id: true,
+            name: true,
+            unit: true,
+            canonicalUnit: true,
+            trackStock: true,
+            stockQty: true,
+            lowStockThreshold: true,
+            withdrawalPresetQuantities: true,
+            imageKey: true,
+          },
         }),
         tx.inventoryMovement.findMany({
           where: movementWhere,
@@ -94,9 +105,16 @@ export default async function InventoryPage({
     { isolationLevel: "RepeatableRead" },
   );
 
+  supplies.sort((left, right) =>
+    left.trackStock === right.trackStock
+      ? left.trackStock ? left.stockQty.comparedTo(right.stockQty) : 0
+      : Number(right.trackStock) - Number(left.trackStock),
+  );
   const catalog = supplies.map((supply) => {
     const stockUnit = supplyStockUnit(supply);
-    const quantity = supplyDisplayQuantity(supply.stockQty, stockUnit.factor);
+    const quantity = supply.trackStock
+      ? supplyDisplayQuantity(supply.stockQty, stockUnit.factor)
+      : null;
     return {
       id: supply.id,
       name: supply.name,
@@ -104,12 +122,15 @@ export default async function InventoryPage({
       stockUnit: stockUnit.token,
       step: supply.canonicalUnit === "PIECE" ? "1" : stockUnit.step,
       stockQty: quantity,
-      stockQtyLabel: quantity + " " + stockUnit.label,
-      status: getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold),
+      stockQtyLabel:
+        quantity === null ? "Not tracked" : supplyQuantityLabel(quantity, stockUnit.label),
+      status: supply.trackStock
+        ? getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold)
+        : ("NOT_TRACKED" as const),
       hasUnitMapping: supply.canonicalUnit !== null,
       canonicalUnit: supply.canonicalUnit,
       factor: stockUnit.factor.toFixed(),
-      stockCanonical: supply.stockQty.toFixed(),
+      stockCanonical: supply.trackStock ? supply.stockQty.toFixed() : null,
       quickWithdrawalAmounts: supply.withdrawalPresetQuantities.map((preset) =>
         supplyDisplayQuantity(preset, stockUnit.factor),
       ),
@@ -133,12 +154,14 @@ export default async function InventoryPage({
         ...(hasTime && { hour: "2-digit", minute: "2-digit" }),
         timeZone: "Africa/Nairobi",
       }),
+      affectsStock: movement.affectsStock,
       note: movement.note === "Taken from inventory page" ? null : movement.note,
     };
   });
   const summary = supplies.reduce<StatusSummary>(
     (accumulator, supply) => {
-      addStatus(accumulator, getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold));
+      if (supply.trackStock)
+        addStatus(accumulator, getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold));
       return accumulator;
     },
     { ok: 0, low: 0, out: 0 },
@@ -215,19 +238,7 @@ export default async function InventoryPage({
           movementDate={selectedDate}
           takeSupply={takeSupplyInventory}
           canTake={canTake}
-          supplies={catalog.map(
-            ({ id, name, unit, stockUnit, step, stockQty, status, hasUnitMapping }) => ({
-              id,
-              name,
-              unit,
-              stockUnit,
-              step,
-              stockQty,
-              status,
-              hasUnitMapping,
-              stockQtyLabel: supplyQuantityLabel(stockQty, unit),
-            }),
-          )}
+          supplies={catalog}
         />
 
         <section className="border-border bg-card/88 rounded-3xl border p-4 shadow-[0_22px_65px_rgba(44,28,17,0.12)] sm:p-5">
@@ -267,6 +278,9 @@ export default async function InventoryPage({
                         {supplyQuantityLabel(display.quantity, display.unit)}
                       </span>
                     </div>
+                    {!movement.affectsStock && (
+                      <p className="text-muted-foreground text-xs">Usage only</p>
+                    )}
                     {movement.note ? (
                       <p className="wrap-break-words text-muted-foreground mt-2 text-xs">
                         {movement.note}

@@ -14,15 +14,8 @@ import {
 } from "@/lib/reports/services/advanced-report-service";
 
 type AdvancedReport =
-  | "inventory"
-  | "staff"
-  | "kitchen"
-  | "customers"
-  | "suppliers"
-  | "finance"
-  | "operations";
+  "inventory" | "staff" | "kitchen" | "customers" | "suppliers" | "finance" | "operations";
 const handlers = {
-  inventory: getInventoryReport,
   staff: getStaffReport,
   kitchen: getKitchenReport,
   customers: getCustomerReport,
@@ -50,6 +43,8 @@ export async function advancedReportResponse(
   const result =
     report === "finance"
       ? await getFinanceReport(range, parsed.data)
-      : await handlers[report](range);
+      : report === "inventory"
+        ? await getInventoryReport(range, authorization.user.id)
+        : await handlers[report](range);
   return NextResponse.json(result);
 }

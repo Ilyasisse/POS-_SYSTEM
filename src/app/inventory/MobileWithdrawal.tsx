@@ -118,7 +118,9 @@ export default function MobileWithdrawal({
             eager
           />
           <p className="mt-2 font-semibold wrap-anywhere">{supply.name}</p>
-          <p className="text-muted-foreground text-sm">{supply.stockQtyLabel} available</p>
+          <p className="text-muted-foreground text-sm">
+            {supply.stockQty === null ? "Not tracked" : supply.stockQtyLabel + " available"}
+          </p>
           {date !== today && (
             <p className="text-muted-foreground mt-1 text-sm">
               Recording date <time dateTime={date}>{date}</time>
@@ -143,16 +145,18 @@ export default function MobileWithdrawal({
           </label>
         </fieldset>
 
-        <output
-          aria-live="polite"
-          className="bg-muted grid grid-cols-[auto_minmax(0,1fr)_minmax(0,45%)] items-center gap-2 rounded-xl p-3 text-sm"
-        >
-          <Package aria-hidden="true" className="size-5 text-amber-800 dark:text-amber-300" />
-          <span>Remaining after withdrawal</span>
-          <strong className="text-right wrap-anywhere">
-            {preview.remaining === undefined ? "—" : preview.remaining + " " + supply.unit}
-          </strong>
-        </output>
+        {supply.stockQty !== null && (
+          <output
+            aria-live="polite"
+            className="bg-muted grid grid-cols-[auto_minmax(0,1fr)_minmax(0,45%)] items-center gap-2 rounded-xl p-3 text-sm"
+          >
+            <Package aria-hidden="true" className="size-5 text-amber-800 dark:text-amber-300" />
+            <span>Remaining after withdrawal</span>
+            <strong className="text-right wrap-anywhere">
+              {preview.remaining === undefined ? "—" : preview.remaining + " " + supply.unit}
+            </strong>
+          </output>
+        )}
         {!canSubmit && (
           <p role="alert" className="text-destructive text-sm">
             This supply is no longer available for withdrawal.
