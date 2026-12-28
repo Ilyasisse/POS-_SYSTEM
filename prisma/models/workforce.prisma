@@ -1,0 +1,187 @@
+/// Versioned compensation is deliberately separated from operational staff data.
+model EmploymentProfile {
+  id               String           @id @default(cuid())
+  userId           String           @unique
+  compensationType CompensationType
+  dailyRate        Decimal?         @db.Decimal(14, 2)
+  monthlySalary    Decimal?         @db.Decimal(14, 2)
+  effectiveFrom    DateTime         @db.Date
+  effectiveTo      DateTime?        @db.Date
+  status           EmploymentStatus @default(ACTIVE)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  user             Staff            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, effectiveFrom])
+}
+
+model AttendancePolicy {
+  id                       String   @id @default("default")
+  shiftMinutes             Int      @default(480)
+  graceMinutes             Int      @default(10)
+  overtimeThresholdMinutes Int      @default(480)
+  timezone                 String   @default("Africa/Nairobi")
+  updatedAt                DateTime @updatedAt
+}
+
+model ScheduledShift {
+  id              String               @id @default(cuid())
+  workerId        String
+  startsAt        DateTime
+  endsAt          DateTime
+  station         Station?
+  status          ScheduledShiftStatus @default(SCHEDULED)
+  createdByUserId String
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  worker          Staff                @relation("ScheduledShiftWorker", fields: [workerId], references: [id], onDelete: Restrict)
+  createdBy       Staff                @relation("ScheduledShiftCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  attendance      AttendanceRecord?
+
+  @@index([workerId, startsAt])
+  @@index([status, startsAt])
+}
+
+/// Raw clock records are append-only. Attendance approval stores the reviewed result.
+model ClockEvent {
+  id         String         @id @default(cuid())
+  workerId   String
+  type       ClockEventType
+  occurredAt DateTime       @default(now())
+  note       String?
+  createdAt  DateTime       @default(now())
+  worker     Staff          @relation("ClockEventWorker", fields: [workerId], references: [id], onDelete: Restrict)
+
+  @@index([workerId, occurredAt])
+}
+
+model AttendanceRecord {
+  id                      String           @id @default(cuid())
+  workerId                String
+  scheduledShiftId        String?          @unique
+  businessDate            DateTime         @db.Date
+  status                  AttendanceStatus @default(PENDING)
+  clockInAt               DateTime?
+  clockOutAt              DateTime?
+  workedMinutes           Int              @default(0)
+  lateMinutes             Int              @default(0)
+  approvedOvertimeMinutes Int              @default(0)
+  absenceReason           String?
+  approvedByUserId        String?
+  approvedAt              DateTime?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  worker                  Staff            @relation("AttendanceWorker", fields: [workerId], references: [id], onDelete: Restrict)
+  scheduledShift          ScheduledShift?  @relation(fields: [scheduledShiftId], references: [id], onDelete: SetNull)
+  approvedBy              Staff?           @relation("AttendanceApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([workerId, businessDate])
+  @@index([businessDate, status])
+}
+
+model PayrollAdjustment {
+  id               String                @id @default(cuid())
+  workerId         String
+  periodStart      DateTime              @db.Date
+  periodEnd        DateTime              @db.Date
+  type             PayrollAdjustmentType
+  amount           Decimal               @db.Decimal(14, 2)
+  reason           String
+  createdByUserId  String
+  approvedByUserId String?
+  approvedAt       DateTime?
+  createdAt        DateTime              @default(now())
+  worker           Staff                 @relation("PayrollAdjustmentWorker", fields: [workerId], references: [id], onDelete: Restrict)
+  createdBy        Staff                 @relation("PayrollAdjustmentActor", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy       Staff?                @relation("PayrollAdjustmentApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([workerId, periodStart, periodEnd])
+  @@index([approvedAt])
+}
+
+model PayrollRun {
+  id                String           @id @default(cuid())
+  periodStart       DateTime         @db.Date
+  periodEnd         DateTime         @db.Date
+  status            PayrollRunStatus @default(DRAFT)
+  createdByUserId   String
+  approvedByUserId  String?
+  approvedAt        DateTime?
+  finalizedByUserId String?
+  finalizedAt       DateTime?
+  voidedAt          DateTime?
+  voidReason        String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  createdBy         Staff            @relation("PayrollRunCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy        Staff?           @relation("PayrollRunApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  finalizedBy       Staff?           @relation("PayrollRunFinalizer", fields: [finalizedByUserId], references: [id], onDelete: SetNull)
+  lines             PayrollLine[]
+
+  @@index([status, periodStart, periodEnd])
+}
+
+model PayrollLine {
+  id               String           @id @default(cuid())
+  payrollRunId     String
+  workerId         String
+  compensationType CompensationType
+  basePay          Decimal          @db.Decimal(14, 2)
+  overtimePay      Decimal          @default(0) @db.Decimal(14, 2)
+  additions        Decimal          @default(0) @db.Decimal(14, 2)
+  deductions       Decimal          @default(0) @db.Decimal(14, 2)
+  netPay           Decimal          @db.Decimal(14, 2)
+  attendanceDays   Int              @default(0)
+  overtimeMinutes  Int              @default(0)
+  snapshot         Json
+  createdAt        DateTime         @default(now())
+  payrollRun       PayrollRun       @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  worker           Staff            @relation("PayrollLineWorker", fields: [workerId], references: [id], onDelete: Restrict)
+
+  @@unique([payrollRunId, workerId])
+  @@index([workerId, createdAt])
+}
+
+enum CompensationType {
+  DAILY
+  MONTHLY
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  SUSPENDED
+  ENDED
+}
+
+enum ScheduledShiftStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum ClockEventType {
+  IN
+  OUT
+}
+
+enum AttendanceStatus {
+  PENDING
+  PRESENT
+  ABSENT
+  REJECTED
+}
+
+enum PayrollAdjustmentType {
+  BONUS
+  ADVANCE
+  ABSENCE_DEDUCTION
+  CORRECTION
+  OVERTIME
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  APPROVED
+  FINALIZED
+  VOIDED
+}

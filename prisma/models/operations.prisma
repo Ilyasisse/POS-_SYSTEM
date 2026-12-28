@@ -1,0 +1,116 @@
+model OperationalIncident {
+  id               String                  @id @default(cuid())
+  type             OperationalIncidentType
+  severity         IncidentSeverity
+  status           IncidentStatus          @default(OPEN)
+  title            String
+  description      String
+  station          Station?
+  reportedByUserId String
+  assignedToUserId String?
+  startedAt        DateTime                @default(now())
+  resolvedAt       DateTime?
+  resolutionNotes  String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  reportedBy       Staff                   @relation("IncidentReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+  assignedTo       Staff?                  @relation("IncidentAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+
+  @@index([type, status, startedAt])
+  @@index([severity, status])
+  @@index([assignedToUserId, status])
+}
+
+model CleaningChecklistTemplate {
+  id        String                  @id @default(cuid())
+  name      String
+  station   Station?
+  schedule  String
+  isActive  Boolean                 @default(true)
+  createdAt DateTime                @default(now())
+  updatedAt DateTime                @updatedAt
+  tasks     CleaningChecklistTask[]
+  runs      CleaningChecklistRun[]
+
+  @@index([station, isActive])
+}
+
+model CleaningChecklistTask {
+  id         String                     @id @default(cuid())
+  templateId String
+  label      String
+  sortOrder  Int                        @default(0)
+  isRequired Boolean                    @default(true)
+  createdAt  DateTime                   @default(now())
+  template   CleaningChecklistTemplate  @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  runTasks   CleaningChecklistRunTask[]
+
+  @@index([templateId, sortOrder])
+}
+
+model CleaningChecklistRun {
+  id                String                     @id @default(cuid())
+  templateId        String
+  station           Station?
+  scheduledFor      DateTime
+  status            CleaningRunStatus          @default(PENDING)
+  assignedToUserId  String?
+  completedByUserId String?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  evidenceNote      String?
+  evidenceUrl       String?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  template          CleaningChecklistTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  assignedTo        Staff?                     @relation("CleaningRunAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  completedBy       Staff?                     @relation("CleaningRunCompletedBy", fields: [completedByUserId], references: [id], onDelete: SetNull)
+  tasks             CleaningChecklistRunTask[]
+
+  @@index([status, scheduledFor])
+  @@index([assignedToUserId, status])
+  @@index([station, scheduledFor])
+}
+
+model CleaningChecklistRunTask {
+  id                String                @id @default(cuid())
+  runId             String
+  taskId            String
+  completed         Boolean               @default(false)
+  completedAt       DateTime?
+  completedByUserId String?
+  evidenceText      String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  run               CleaningChecklistRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  task              CleaningChecklistTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  completedBy       Staff?                @relation("CleaningTaskCompletedBy", fields: [completedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([runId, taskId])
+  @@index([completedByUserId, completedAt])
+}
+
+enum OperationalIncidentType {
+  EQUIPMENT
+  POS
+  INTERNET
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  OPEN
+  RESOLVED
+}
+
+enum CleaningRunStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+}

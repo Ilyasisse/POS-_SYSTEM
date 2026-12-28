@@ -1,0 +1,182 @@
+model Payment {
+  id                   String              @id @default(cuid())
+  orderId              String
+  cashierId            String?
+  cashierName          String
+  method               PaymentMethod
+  amountPaid           Decimal
+  reference            String?
+  payerName            String?
+  payerPhone           String?
+  paymentRequestId     String?
+  mobileMoneyReceiptId String?
+  createdAt            DateTime            @default(now())
+  cashier              Staff?              @relation(fields: [cashierId], references: [id])
+  order                Order               @relation(fields: [orderId], references: [id])
+  paymentRequest       PaymentRequest?     @relation(fields: [paymentRequestId], references: [id], onDelete: SetNull)
+  mobileMoneyReceipt   MobileMoneyReceipt? @relation(fields: [mobileMoneyReceiptId], references: [id], onDelete: SetNull)
+
+  @@unique([method, reference])
+  @@index([createdAt])
+  @@index([orderId])
+  @@index([cashierId, createdAt])
+  @@index([paymentRequestId])
+  @@index([mobileMoneyReceiptId])
+}
+
+model PaymentRequest {
+  id                  String               @id @default(cuid())
+  batchKey            String
+  lineIndex           Int
+  tableId             String
+  cashierId           String
+  cashierName         String
+  method              PaymentMethod
+  payerName           String
+  payerPhone          String
+  expectedAmount      Decimal
+  status              PaymentRequestStatus @default(PENDING)
+  providerReference   String?
+  rawMessage          String?
+  createdAt           DateTime             @default(now())
+  matchedAt           DateTime?
+  expiresAt           DateTime
+  table               Table                @relation(fields: [tableId], references: [id])
+  cashier             Staff                @relation("PaymentRequestCashier", fields: [cashierId], references: [id])
+  payments            Payment[]
+  mobileMoneyReceipts MobileMoneyReceipt[]
+
+  @@unique([batchKey, lineIndex])
+  @@unique([method, providerReference])
+  @@index([tableId, status, createdAt])
+  @@index([cashierId, createdAt])
+}
+
+model MobileMoneyReceipt {
+  id                       String                   @id @default(cuid())
+  sender                   String
+  providerLabel            String?
+  method                   PaymentMethod            @default(GOLIS)
+  providerReference        String?
+  direction                MobileMoneyDirection
+  status                   MobileMoneyReceiptStatus
+  amount                   Decimal?                 @db.Decimal(14, 2)
+  currency                 String                   @default("USD")
+  counterpartyLabel        String?
+  counterpartyIdentifiers  Json?
+  transactionAt            DateTime?
+  providerBalance          Decimal?                 @db.Decimal(14, 2)
+  rawMessage               String
+  fingerprint              String                   @unique
+  parseError               String?
+  receivedAt               DateTime                 @default(now())
+  assignedPaymentRequestId String?
+  assignedByUserId         String?
+  assignedByName           String?
+  assignedAt               DateTime?
+  paymentRequest           PaymentRequest?          @relation(fields: [assignedPaymentRequestId], references: [id], onDelete: Restrict)
+  assignedBy               Staff?                   @relation("MobileMoneyReceiptAssignee", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+  payments                 Payment[]
+  customerCheckout         CustomerCheckout?
+
+  @@unique([method, providerReference])
+  @@index([status, direction, transactionAt])
+  @@index([assignedPaymentRequestId])
+  @@index([assignedByUserId, assignedAt])
+  @@index([receivedAt])
+}
+
+model CustomerCheckout {
+  id             String                 @id @default(cuid())
+  customerId     String
+  customerName   String
+  orderType      OrderType              @default(TAKEOUT)
+  tableId        String?
+  table          Table?                 @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  payerPhone     String
+  notes          String?
+  amount         Decimal                @db.Decimal(14, 2)
+  snapshot       Json
+  idempotencyKey String                 @unique
+  status         CustomerCheckoutStatus @default(PENDING)
+  receiptId      String?                @unique
+  orderId        String?                @unique
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  expiresAt      DateTime
+  paidAt         DateTime?
+  customer       Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  receipt        MobileMoneyReceipt?    @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  order          Order?                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@index([status, amount, expiresAt])
+  @@index([payerPhone, status, amount])
+  @@index([tableId])
+}
+
+model PaymentGatewayStatus {
+  id              String    @id @default("macrodroid-898")
+  sender          String
+  lastHeartbeatAt DateTime
+  lastReceiptAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([lastHeartbeatAt])
+}
+
+model PaymentDeferral {
+  id              String    @id @default(cuid())
+  batchKey        String    @unique
+  tableId         String
+  cashierId       String
+  cashierName     String
+  amountDue       Decimal
+  amountPaid      Decimal
+  remainingAmount Decimal
+  createdAt       DateTime  @default(now())
+  resolvedAt      DateTime?
+  table           Table     @relation(fields: [tableId], references: [id])
+  cashier         Staff     @relation("PaymentDeferralCashier", fields: [cashierId], references: [id])
+
+  @@index([resolvedAt, createdAt])
+  @@index([tableId, resolvedAt])
+}
+
+enum PaymentMethod {
+  MYCASH
+  GOLIS
+  Dahabshiil
+  OTHER
+}
+
+enum PaymentRequestStatus {
+  PENDING
+  PARTIALLY_MATCHED
+  MATCHED
+  CANCELLED
+  EXPIRED
+}
+
+enum MobileMoneyDirection {
+  INCOMING
+  OUTGOING
+  UNKNOWN
+}
+
+enum MobileMoneyReceiptStatus {
+  AVAILABLE
+  ASSIGNED
+  OUTGOING
+  NEEDS_REVIEW
+}
+
+enum CustomerCheckoutStatus {
+  PENDING
+  REVIEW
+  PAYMENT_RECEIVED
+  PAID
+  EXPIRED
+  NEEDS_HELP
+}

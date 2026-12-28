@@ -1,0 +1,87 @@
+model Category {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  iconUrl   String?
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  station   Station?
+  products  Product[]
+
+  @@index([isActive, sortOrder])
+  @@index([station])
+}
+
+model Product {
+  id   String @id @default(cuid())
+  name String
+
+  description                 String?
+  imageUrl                    String?
+  pronunciationAudioUrl       String?
+  isActive                    Boolean               @default(true)
+  availableForSale            Boolean               @default(true)
+  availabilityRestoresAt      DateTime?
+  availabilityReason          String?
+  isPopular                   Boolean               @default(false)
+  isOpenPrice                 Boolean               @default(false)
+  price                       Decimal
+  cost                        Decimal?              @db.Decimal(14, 6)
+  categoryId                  String
+  trackStock                  Boolean               @default(false)
+  stockQty                    Decimal               @default(0) @db.Decimal(18, 6)
+  lowStockThreshold           Decimal               @default(5) @db.Decimal(18, 6)
+  canonicalUnit               CanonicalUnit         @default(PIECE)
+  quantityCoverage            InventoryDataCoverage @default(COMPLETE)
+  standardCostUpdatedAt       DateTime?
+  standardCostUpdatedByUserId String?
+  inventoryAlertStatus        InventoryAlertStatus  @default(OK)
+  createdAt                   DateTime              @default(now())
+  updatedAt                   DateTime              @updatedAt
+  modifiers                   Modifier[]
+  orderItems                  OrderItem[]
+  supplierCatalogItems        SupplierCatalogItem[]
+  category                    Category              @relation(fields: [categoryId], references: [id])
+  standardCostUpdatedBy       Staff?                @relation("ProductStandardCostChangedBy", fields: [standardCostUpdatedByUserId], references: [id], onDelete: SetNull)
+  recipeVersions              RecipeVersion[]
+  stockEvents                 StockEvent[]
+  inventoryCountLines         InventoryCountLine[]
+
+  @@index([categoryId, isActive])
+  @@index([isOpenPrice, isActive])
+  @@index([availableForSale, availabilityRestoresAt])
+  @@index([trackStock, inventoryAlertStatus])
+  @@index([price, name])
+  @@index([standardCostUpdatedByUserId])
+}
+
+model ModifierGroup {
+  id         String     @id @default(cuid())
+  name       String     @unique
+  isRequired Boolean    @default(false)
+  minSelect  Int        @default(0)
+  maxSelect  Int        @default(5)
+  isActive   Boolean    @default(true)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  modifiers  Modifier[]
+
+  @@index([isActive])
+}
+
+model Modifier {
+  id                    String              @id @default(cuid())
+  modifierGroupId       String
+  name                  String
+  price                 Decimal
+  pronunciationAudioUrl String?
+  isActive              Boolean             @default(true)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  modifierGroup         ModifierGroup       @relation(fields: [modifierGroupId], references: [id])
+  products              Product[]
+  orderItemModifiers    OrderItemModifier[]
+
+  @@index([modifierGroupId])
+}

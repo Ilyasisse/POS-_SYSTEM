@@ -1,0 +1,161 @@
+model Table {
+  id                String             @id @default(cuid())
+  name              String             @unique
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  orders            Order[]
+  customerCheckouts CustomerCheckout[]
+  tableChecks       TableCheck[]
+  paymentRequests   PaymentRequest[]
+  paymentDeferrals  PaymentDeferral[]
+
+  @@index([isActive])
+}
+
+/// Customer-facing table bill. Each kitchen submission remains a separate
+/// Order round so completed food never reappears on a later kitchen ticket.
+model TableCheck {
+  id          String    @id @default(cuid())
+  checkNumber Int       @unique
+  tableId     String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  closedAt    DateTime?
+  table       Table     @relation(fields: [tableId], references: [id])
+  orders      Order[]
+
+  @@index([tableId, closedAt, createdAt])
+}
+
+model Order {
+  id                 String              @id @default(cuid())
+  orderNumber        Int                 @unique @default(autoincrement())
+  type               OrderType           @default(DINE_IN)
+  status             OrderStatus         @default(OPEN)
+  tableId            String?
+  tableCheckId       String?
+  tableCheckRound    Int?
+  cashierId          String?
+  waiterId           String?
+  customerId         String?
+  notes              String?
+  total              Decimal
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  closedAt           DateTime?
+  cashier            Staff?              @relation("Cashier", fields: [cashierId], references: [id])
+  waiter             Staff?              @relation("WaiterOrders", fields: [waiterId], references: [id])
+  customer           Customer?           @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: SetNull)
+  table              Table?              @relation(fields: [tableId], references: [id])
+  tableCheck         TableCheck?         @relation(fields: [tableCheckId], references: [id], onDelete: SetNull)
+  orderItems         OrderItem[]
+  payments           Payment[]
+  kitchenTicketState KitchenTicketState?
+  salesAdjustments   SalesAdjustment[]
+  feedback           CustomerFeedback[]
+  complaints         ComplaintCase[]
+  customerCheckout   CustomerCheckout?
+
+  @@unique([tableCheckId, tableCheckRound])
+  @@index([status])
+  @@index([createdAt])
+  @@index([cashierId, createdAt])
+  @@index([waiterId, createdAt])
+  @@index([tableId, createdAt])
+  @@index([tableCheckId, createdAt])
+  @@index([customerId, closedAt])
+  @@index([status, closedAt])
+}
+
+model OrderItem {
+  id                   String                @id @default(cuid())
+  orderId              String
+  productId            String
+  productName          String
+  qty                  Int
+  unitPrice            Decimal
+  lineTotal            Decimal
+  unitCostSnapshot     Decimal?              @db.Decimal(14, 6)
+  costSnapshotSource   CostSnapshotSource?
+  recipeVersionId      String?
+  createdAt            DateTime              @default(now())
+  assignedUserId       String?
+  station              Station?
+  assignedUser         Staff?                @relation("AssignedOrderItems", fields: [assignedUserId], references: [id])
+  order                Order                 @relation(fields: [orderId], references: [id])
+  product              Product               @relation(fields: [productId], references: [id])
+  recipeVersion        RecipeVersion?        @relation(fields: [recipeVersionId], references: [id], onDelete: SetNull)
+  modifiers            OrderItemModifier[]
+  salesAdjustments     SalesAdjustment[]
+  kitchenQualityEvents KitchenQualityEvent[]
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([station])
+  @@index([assignedUserId])
+  @@index([recipeVersionId])
+}
+
+model OrderItemModifier {
+  id           String    @id @default(cuid())
+  orderItemId  String
+  modifierId   String
+  modifierName String
+  qty          Int       @default(1)
+  price        Decimal
+  modifier     Modifier  @relation(fields: [modifierId], references: [id])
+  orderItem    OrderItem @relation(fields: [orderItemId], references: [id])
+
+  @@unique([orderItemId, modifierId])
+  @@index([modifierId])
+}
+
+model SalesAdjustment {
+  id               String              @id @default(cuid())
+  orderId          String
+  orderItemId      String?
+  type             SalesAdjustmentType
+  amount           Decimal             @db.Decimal(12, 2)
+  quantity         Decimal?            @db.Decimal(12, 3)
+  reason           String
+  actorUserId      String
+  approvedByUserId String
+  metadata         Json?
+  createdAt        DateTime            @default(now())
+  order            Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderItem        OrderItem?          @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  actor            Staff               @relation("SalesAdjustmentActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  approvedBy       Staff               @relation("SalesAdjustmentApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@index([orderItemId, createdAt])
+  @@index([type, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([approvedByUserId, createdAt])
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEOUT
+  DELIVERY
+}
+
+enum OrderStatus {
+  OPEN
+  PAID
+  CANCELLED
+}
+
+enum CostSnapshotSource {
+  PRODUCT_STANDARD
+  RECIPE_STANDARD
+}
+
+enum SalesAdjustmentType {
+  DISCOUNT
+  REFUND
+  VOID
+  COMPLIMENTARY
+  STAFF_MEAL
+}

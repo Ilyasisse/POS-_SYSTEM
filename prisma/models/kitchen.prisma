@@ -1,0 +1,126 @@
+/// Durable kitchen workflow state for an order. The order and its ticket state
+/// are created atomically so Supabase Realtime can always rebuild a snapshot.
+model KitchenTicketState {
+  orderId             String                      @id
+  pickupStatus        KitchenPickupStatus         @default(PREPARING)
+  customerName        String?
+  claimedByWaiterId   String?
+  claimedByWaiterName String?
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+  order               Order                       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  claimedByWaiter     Staff?                      @relation("KitchenTicketClaimant", fields: [claimedByWaiterId], references: [id], onDelete: SetNull)
+  stationStates       KitchenTicketStationState[]
+  transitions         KitchenTransitionEvent[]
+  qualityEvents       KitchenQualityEvent[]
+
+  @@index([pickupStatus, updatedAt])
+  @@index([claimedByWaiterId])
+}
+
+/// One independently updateable kitchen status per order station.
+model KitchenTicketStationState {
+  orderId   String
+  station   Station
+  status    KitchenStationTicketStatus @default(NEW)
+  createdAt DateTime                   @default(now())
+  updatedAt DateTime                   @updatedAt
+  ticket    KitchenTicketState         @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+
+  @@id([orderId, station])
+  @@index([station, status])
+}
+
+model KitchenPreparationTarget {
+  id              String   @id @default(cuid())
+  station         Station  @unique
+  targetMinutes   Int
+  updatedByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  updatedBy       Staff    @relation("KitchenTargetUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([updatedByUserId])
+}
+
+model KitchenTransitionEvent {
+  actorCustomerId       String?
+  actorCustomer         Customer?                   @relation("KitchenTransitionActorCustomer", fields: [actorCustomerId], references: [id], onDelete: SetNull)
+  id                    String                      @id @default(cuid())
+  orderId               String
+  station               Station?
+  type                  KitchenTransitionType
+  fromStationStatus     KitchenStationTicketStatus?
+  toStationStatus       KitchenStationTicketStatus?
+  fromPickupStatus      KitchenPickupStatus?
+  toPickupStatus        KitchenPickupStatus?
+  targetMinutesSnapshot Int?
+  actorUserId           String?
+  occurredAt            DateTime                    @default(now())
+  createdAt             DateTime                    @default(now())
+  ticket                KitchenTicketState          @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+  actor                 Staff?                      @relation("KitchenTransitionActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorCustomerId])
+  @@index([orderId, station, occurredAt])
+  @@index([type, occurredAt])
+  @@index([actorUserId, occurredAt])
+}
+
+model KitchenQualityEvent {
+  id          String                  @id @default(cuid())
+  orderId     String
+  orderItemId String?
+  station     Station?
+  type        KitchenQualityEventType
+  reason      String
+  actorUserId String
+  occurredAt  DateTime                @default(now())
+  createdAt   DateTime                @default(now())
+  ticket      KitchenTicketState      @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+  orderItem   OrderItem?              @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
+  actor       Staff                   @relation("KitchenQualityActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, occurredAt])
+  @@index([type, occurredAt])
+  @@index([station, occurredAt])
+  @@index([actorUserId, occurredAt])
+}
+
+enum Station {
+  CUNTO_SOOMAALI
+  FAST_FOOD
+  CABITAAN
+  BARISTA
+}
+
+enum KitchenStationTicketStatus {
+  NEW
+  IN_PROGRESS
+  DONE
+}
+
+enum KitchenPickupStatus {
+  PREPARING
+  READY
+  CLAIMED
+  DELIVERED
+}
+
+enum KitchenTransitionType {
+  STATION_CREATED
+  STATION_STARTED
+  STATION_COMPLETED
+  STATION_REOPENED
+  PICKUP_READY
+  PICKUP_REOPENED
+  PICKUP_CLAIMED
+  PICKUP_DELIVERED
+}
+
+enum KitchenQualityEventType {
+  LATE
+  REMAKE
+  WRONG_ORDER
+  WAITER_MISTAKE
+}

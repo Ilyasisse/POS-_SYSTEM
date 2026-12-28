@@ -1,0 +1,56 @@
+model CustomerFeedback {
+  id              String   @id @default(cuid())
+  orderId         String?
+  rating          Int?
+  comment         String?
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+  order           Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdBy       Staff?   @relation("CustomerFeedbackActor", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+}
+
+model ComplaintCase {
+  id               String            @id @default(cuid())
+  orderId          String?
+  category         ComplaintCategory
+  priority         ComplaintPriority @default(MEDIUM)
+  status           ComplaintStatus   @default(OPEN)
+  description      String
+  assignedToUserId String?
+  resolvedByUserId String?
+  resolutionNotes  String?
+  resolvedAt       DateTime?
+  createdByUserId  String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  order            Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  assignedTo       Staff?            @relation("ComplaintAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  resolvedBy       Staff?            @relation("ComplaintResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  createdBy        Staff?            @relation("ComplaintActor", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([assignedToUserId, status])
+}
+
+enum ComplaintCategory {
+  SERVICE
+  FOOD
+  PAYMENT
+  OTHER
+}
+
+enum ComplaintPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
