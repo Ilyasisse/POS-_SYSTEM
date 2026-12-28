@@ -222,7 +222,9 @@ async function saveSupplyInventory(
   let occurredAt;
   try {
     occurredAt =
-      reason === "RESTOCK" ? inventoryMovementDate(formData.get("movementDate")) : new Date();
+      reason === "RESTOCK"
+        ? inventoryMovementDate(formData.get("movementDate"), user.role)
+        : new Date();
   } catch (error) {
     return { ok: false, field: "movementDate", error: (error as Error).message };
   }

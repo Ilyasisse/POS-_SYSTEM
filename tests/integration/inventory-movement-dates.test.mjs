@@ -381,17 +381,70 @@ test("a history failure rolls back the stock event and balance together", async 
 
 test("date-only entries use Nairobi noon; today and older clients retain the actual time", () => {
   const now = new Date("2026-11-18T22:00:00Z");
-  assert.equal(dates.inventoryMovementDate(null, now).toISOString(), now.toISOString());
-  assert.equal(dates.inventoryMovementDate("2026-11-19", now).toISOString(), now.toISOString());
+  assert.equal(dates.inventoryMovementDate(null, "ADMIN", now).toISOString(), now.toISOString());
   assert.equal(
-    dates.inventoryMovementDate("2026-11-18", now).toISOString(),
+    dates.inventoryMovementDate("2026-11-19", "ADMIN", now).toISOString(),
+    now.toISOString(),
+  );
+  assert.equal(
+    dates.inventoryMovementDate("2026-11-18", "ADMIN", now).toISOString(),
     "2026-11-18T09:00:00.000Z",
   );
   const range = dates.inventoryDateRange("2026-11-18");
   assert.equal(range.gte.toISOString(), "2026-11-17T21:00:00.000Z");
   assert.equal(range.lt.toISOString(), "2026-11-18T21:00:00.000Z");
   for (const date of ["", "2026-02-29", "2026-11-20"])
-    assert.throws(() => dates.inventoryMovementDate(date, now), /valid inventory date/);
+    assert.throws(() => dates.inventoryMovementDate(date, "ADMIN", now), /valid inventory date/);
+});
+
+test("restricted inventory dates follow Nairobi midnight and ignore stale submitted dates", () => {
+  const beforeMidnight = new Date("2026-11-18T20:59:59Z");
+  const afterMidnight = new Date("2026-11-18T21:00:00Z");
+  const previousDate = "2026-11-18";
+
+  assert.equal(
+    dates.inventoryDateSelection("Cabitaan", previousDate, beforeMidnight).selectedDate,
+    previousDate,
+  );
+  const selection = dates.inventoryDateSelection("Cabitaan", previousDate, afterMidnight);
+  assert.equal(selection.canSelectDate, false);
+  assert.equal(selection.selectedDate, "2026-11-19");
+  assert.equal(dates.inventoryMovementDate(previousDate, "Cabitaan", afterMidnight), afterMidnight);
+
+  for (const role of ["ADMIN", "MANAGER"]) {
+    const selection = dates.inventoryDateSelection(role, previousDate, afterMidnight);
+    assert.equal(selection.canSelectDate, true);
+    assert.equal(selection.selectedDate, previousDate);
+    assert.equal(
+      dates.inventoryMovementDate(previousDate, role, afterMidnight).toISOString(),
+      "2026-11-18T09:00:00.000Z",
+    );
+  }
+});
+
+test("Cabitaan withdrawals and restocks record the current time in both histories", async () => {
+  const f = await fixture({ actorRole: "Cabitaan" });
+  try {
+    const before = Date.now();
+    assert.equal((await f.takeSupplyInventory(form())).ok, true);
+    assert.equal((await f.adjustSupplyInventory(form())).ok, true);
+    const after = Date.now();
+    const { rows } = await f.db.query(`
+      SELECT "occurredAt" AT TIME ZONE 'UTC' AS date FROM "StockEvent"
+      UNION ALL
+      SELECT "occurredAt" AT TIME ZONE 'UTC' AS date FROM "InventoryMovement" WHERE id <> 'legacy'
+    `);
+    assert.equal(rows.length, 4);
+    for (const row of rows) {
+      const timestamp = new Date(row.date).getTime();
+      assert.ok(
+        timestamp >= before && timestamp <= after,
+        `Unexpected movement time: ${row.date}`,
+      );
+    }
+  } finally {
+    await f.db.close();
+  }
 });
 
 function newSupplyForm(overrides = {}) {

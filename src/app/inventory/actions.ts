@@ -51,7 +51,7 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
 
   let occurredAt;
   try {
-    occurredAt = inventoryMovementDate(formData.get("movementDate"));
+    occurredAt = inventoryMovementDate(formData.get("movementDate"), user.role);
   } catch (error) {
     return { ok: false, field: "movementDate", error: (error as Error).message };
   }

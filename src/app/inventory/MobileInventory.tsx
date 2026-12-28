@@ -29,6 +29,7 @@ export default function MobileInventory({
   supplies,
   movements,
   canTake,
+  canSelectDate,
   date,
   today,
   takeSupply,
@@ -36,6 +37,7 @@ export default function MobileInventory({
   supplies: MobileSupply[];
   movements: MobileMovement[];
   canTake: boolean;
+  canSelectDate: boolean;
   date: string;
   today: string;
   takeSupply: (data: FormData) => Promise<TakeSupplyResult>;
@@ -191,28 +193,34 @@ export default function MobileInventory({
               <WithdrawalConfirmation result={success.result} />
             )}
 
-            <form
-              key={date}
-              onSubmit={changeDate}
-              aria-busy={changingDate}
-              className="flex flex-wrap items-center gap-2"
-            >
-              <label htmlFor="mobile-inventory-date" className="text-sm font-medium">
-                {history ? "History date" : "Withdrawal date"}
-              </label>
-              <Input
-                id="mobile-inventory-date"
-                name="date"
-                type="date"
-                defaultValue={date}
-                max={today}
-                required
-                className="bg-card h-11 max-w-full min-w-32 flex-1 text-base"
-              />
-              <Button type="submit" variant="outline" disabled={changingDate} className="min-h-11">
-                {changingDate ? "Loading…" : "Use date"}
-              </Button>
-            </form>
+            {canSelectDate ? (
+              <form
+                key={date}
+                onSubmit={changeDate}
+                aria-busy={changingDate}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <label htmlFor="mobile-inventory-date" className="text-sm font-medium">
+                  {history ? "History date" : "Withdrawal date"}
+                </label>
+                <Input
+                  id="mobile-inventory-date"
+                  name="date"
+                  type="date"
+                  defaultValue={date}
+                  max={today}
+                  required
+                  className="bg-card h-11 max-w-full min-w-32 flex-1 text-base"
+                />
+                <Button type="submit" variant="outline" disabled={changingDate} className="min-h-11">
+                  {changingDate ? "Loading…" : "Use date"}
+                </Button>
+              </form>
+            ) : (
+              <p className="text-sm font-medium">
+                {history ? "History date" : "Withdrawal date"} <time dateTime={date}>{date}</time>
+              </p>
+            )}
 
             {history ? (
               <WithdrawalHistory movements={movements} onBack={back} />

@@ -1,4 +1,25 @@
-import { getTodaySupplyDateKey, isValidSupplyDateKey } from "@/lib/supplies/supply-purchases";
+import type { UserRole } from "@prisma/client";
+import {
+  getTodaySupplyDateKey,
+  isValidSupplyDateKey,
+  resolveSupplyDateKey,
+} from "@/lib/supplies/supply-purchases";
+
+function canSelectInventoryDate(role: UserRole) {
+  return role === "ADMIN" || role === "MANAGER";
+}
+
+export function inventoryDateSelection(
+  role: UserRole,
+  value: string | string[] | undefined,
+  now = new Date(),
+) {
+  const today = getTodaySupplyDateKey(now);
+  const canSelectDate = canSelectInventoryDate(role);
+  const selectedDate =
+    canSelectDate && typeof value === "string" ? resolveSupplyDateKey(value, now) : today;
+  return { today, selectedDate, canSelectDate };
+}
 
 export function inventoryDateRange(date: string) {
   if (!isValidSupplyDateKey(date)) throw new Error("Choose a valid inventory date.");
@@ -6,7 +27,12 @@ export function inventoryDateRange(date: string) {
   return { gte: start, lt: new Date(start.getTime() + 86_400_000) };
 }
 
-export function inventoryMovementDate(value: FormDataEntryValue | null, now = new Date()) {
+export function inventoryMovementDate(
+  value: FormDataEntryValue | null,
+  role: UserRole,
+  now = new Date(),
+) {
+  if (!canSelectInventoryDate(role)) return now;
   const today = getTodaySupplyDateKey(now);
   // Old clients omit the field; an explicitly empty or malformed field is invalid.
   const date = value === null ? today : String(value);

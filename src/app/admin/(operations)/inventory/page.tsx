@@ -20,8 +20,9 @@ import InventorySummary from "./_compoents/InventorySummary";
 import InventorySupplyWorkspace from "./_compoents/InventorySupplyWorkspace";
 import RecentInventoryActivity from "./_compoents/RecentInventoryActitvity";
 import InventoryDateSelector from "@/components/inventory/InventoryDateSelector";
-import { inventoryDateRange } from "@/lib/inventory/movement-date";
-import { getTodaySupplyDateKey, resolveSupplyDateKey } from "@/lib/supplies/supply-purchases";
+import { inventoryDateRange, inventoryDateSelection } from "@/lib/inventory/movement-date";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { requirePermission } from "@/lib/auth/require-permission";
 
 function addStatus(summary: StatusSummary, status: InventoryStatus) {
   if (status === "OUT") {
@@ -56,8 +57,8 @@ export default async function AdminInventoryPage({ searchParams }: AdminInventor
     ["all", "ok", "low", "out"] as const,
     "all",
   );
-  const today = getTodaySupplyDateKey();
-  const selectedDate = resolveSupplyDateKey(params?.date);
+  const user = await requirePermission(PERMISSIONS.ADMIN_ACCESS);
+  const { today, selectedDate, canSelectDate } = inventoryDateSelection(user.role, params?.date);
   const dateRange = inventoryDateRange(selectedDate);
   const notice = getInventoryEmailMessage(params?.inventoryEmail);
 
@@ -134,6 +135,7 @@ export default async function AdminInventoryPage({ searchParams }: AdminInventor
         key={selectedDate}
         date={selectedDate}
         today={today}
+        canSelectDate={canSelectDate}
         filters={{ q: params?.q ?? "", status: statusFilter }}
       />
       <CreateSupplyForm />
