@@ -13,6 +13,7 @@ model Staff {
   updatedAt                           DateTime                         @updatedAt
   kitchenTransitions                  KitchenTransitionEvent[]         @relation("KitchenTransitionActor")
   stockEventsCreated                  StockEvent[]                     @relation("StockEventActor")
+  inventoryMovements                  InventoryMovement[]              @relation("InventoryMovementActor")
   auditLogsCreated                    AuditLog[]                       @relation("AuditLogActor")
   orders                              Order[]                          @relation("Cashier")
   waiterOrders                        Order[]                          @relation("WaiterOrders")

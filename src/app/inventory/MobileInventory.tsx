@@ -316,6 +316,9 @@ function WithdrawalHistory({
                 <time className="text-muted-foreground text-xs" dateTime={movement.occurredAt}>
                   {movement.timeLabel}
                 </time>
+                {!movement.affectsStock && (
+                  <p className="text-muted-foreground text-xs">Usage only</p>
+                )}
                 {movement.note && (
                   <p className="text-muted-foreground text-xs wrap-anywhere">{movement.note}</p>
                 )}
@@ -458,7 +461,9 @@ function MobileSupplyCard({
         <span className="grid min-w-0 gap-1 p-2">
           <strong className="text-sm wrap-anywhere">{supply.name}</strong>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-sm wrap-anywhere">{supply.stockQtyLabel}</span>
+            <span className="text-sm wrap-anywhere">
+              {supply.stockQty === null ? `Not tracked · ${supply.unit}` : supply.stockQtyLabel}
+            </span>
             {supply.status === "LOW" && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950 dark:bg-amber-950 dark:text-amber-200">
                 Low

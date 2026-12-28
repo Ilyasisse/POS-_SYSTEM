@@ -54,6 +54,7 @@ export async function POST(request: Request) {
     report as ExportReport,
     resolveReportRange(parsed.data),
     parsed.data,
+    authorization.user.id,
   );
   const rows = flattenReport(data);
   const selectedFormat = format as ExportFormat;

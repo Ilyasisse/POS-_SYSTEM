@@ -4,6 +4,9 @@ model InventorySupply {
   imageKey                    String?
   unit                        String                    @default("unit")
   withdrawalPresetQuantities  Decimal[]                 @default([]) @db.Decimal(18, 6)
+  trackStock                  Boolean                   @default(true)
+  lowStockAlertsEnabled       Boolean                   @default(true)
+  trackingRevision            Int                       @default(0)
   stockQty                    Decimal                   @default(0) @db.Decimal(18, 6)
   lowStockThreshold           Decimal                   @default(5) @db.Decimal(18, 6)
   canonicalUnit               CanonicalUnit?
@@ -37,8 +40,11 @@ model InventoryMovement {
   itemName                 String
   itemType                 String
   delta                    Decimal               @db.Decimal(18, 6)
-  quantityBefore           Decimal               @db.Decimal(18, 6)
-  quantityAfter            Decimal               @db.Decimal(18, 6)
+  affectsStock             Boolean               @default(true)
+  actorUserId              String?
+  sourceId                 String?
+  quantityBefore           Decimal?               @db.Decimal(18, 6)
+  quantityAfter            Decimal?               @db.Decimal(18, 6)
   canonicalUnit            CanonicalUnit?
   dataCoverage             InventoryDataCoverage @default(LEGACY_INCOMPLETE)
   standardUnitCostSnapshot Decimal?              @db.Decimal(14, 6)
@@ -48,6 +54,9 @@ model InventoryMovement {
   createdAt                DateTime              @default(now())
   supply                   InventorySupply?      @relation(fields: [supplyId], references: [id], onDelete: SetNull)
 
+  actor                    Staff?                @relation("InventoryMovementActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId])
   @@index([supplyId, occurredAt])
   @@index([occurredAt])
   @@index([supplyId, createdAt])
@@ -162,6 +171,7 @@ model InventoryCountLine {
   productId                String?
   supplyId                 String?
   canonicalUnit            CanonicalUnit
+  supplyTrackingRevision   Int                   @default(0)
   expectedQuantity         Decimal               @db.Decimal(18, 6)
   physicalQuantity         Decimal               @db.Decimal(18, 6)
   varianceQuantity         Decimal               @db.Decimal(18, 6)

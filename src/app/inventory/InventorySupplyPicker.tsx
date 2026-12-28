@@ -13,9 +13,10 @@ import type { takeSupplyInventory } from "./actions";
 type Supply = CatalogSupply & {
   stockUnit: string;
   step: string;
+  quickWithdrawalAmounts: string[];
 };
 
-const reviewDescription = "Review the quantity to take out of stock.";
+const reviewDescription = "Review the quantity to withdraw.";
 const reviewHeaderClass =
   "bg-[linear-gradient(145deg,#20140f_0%,#4a281a_42%,#8c5b34_100%)] p-5 text-white dark:bg-none dark:bg-secondary";
 
@@ -43,12 +44,15 @@ export default function InventorySupplyPicker({
     (supply) => supply.id === selection?.id && supply.stockUnit === selection.stockUnit,
   );
   const stockQty = Number(selected?.stockQty ?? 0);
-  const canSubmit = canTake && selected?.hasUnitMapping && stockQty >= Number(selected.step);
+  const canSubmit =
+    canTake &&
+    selected?.hasUnitMapping &&
+    (selected.stockQty === null || stockQty >= Number(selected.step));
 
   function selectSupply(supply: Supply | null) {
     if (requestInFlight.current || selected?.id === supply?.id) return;
     setSelection(supply ? { id: supply.id, stockUnit: supply.stockUnit } : null);
-    setQuantity(supply && Number(supply.stockQty) >= 1 ? "1" : "");
+    setQuantity(supply && (supply.stockQty === null || Number(supply.stockQty) >= 1) ? "1" : "");
     setNote("");
     setQuantityError("");
     setDateError("");
@@ -104,7 +108,7 @@ export default function InventorySupplyPicker({
           description:
             result.email === "sent"
               ? "Stock updated and the low-stock email was sent."
-              : "Stock updated.",
+              : "Withdrawal recorded.",
         });
         if (result.email === "failed" || result.email === "skipped") {
           toast({
@@ -159,7 +163,7 @@ export default function InventorySupplyPicker({
         canSelect={(supply) =>
           supply.status !== "OUT" &&
           supply.hasUnitMapping &&
-          Number(supply.stockQty) >= Number(supply.step)
+          (supply.stockQty === null || Number(supply.stockQty) >= Number(supply.step))
         }
       />
 
@@ -211,7 +215,8 @@ function SupplyReviewForm({
   const noteId = useId();
   const stockQty = Number(selected.stockQty);
   const numericQuantity = Number(quantity);
-  const canSubmit = selected.hasUnitMapping && stockQty >= Number(selected.step);
+  const canSubmit =
+    selected.hasUnitMapping && (selected.stockQty === null || stockQty >= Number(selected.step));
 
   function stepQuantity(delta: number) {
     const input = quantityRef.current;
@@ -235,7 +240,9 @@ function SupplyReviewForm({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-lg font-semibold wrap-break-word">{selected.name}</h3>
-            <p className="text-muted-foreground text-sm">{selected.stockQtyLabel} on hand</p>
+            <p className="text-muted-foreground text-sm">
+              {selected.stockQty === null ? "Not tracked" : selected.stockQtyLabel + " on hand"}
+            </p>
           </div>
           <Button
             type="button"
@@ -270,7 +277,7 @@ function SupplyReviewForm({
             type="number"
             inputMode={selected.step === "1" ? "numeric" : "decimal"}
             min={selected.step}
-            max={selected.stockQty}
+            max={selected.stockQty ?? undefined}
             step={selected.step}
             placeholder="0"
             required
@@ -287,12 +294,34 @@ function SupplyReviewForm({
             size="icon"
             aria-label="Increase quantity"
             className="shrink-0 rounded-full"
-            disabled={pending || !canSubmit || numericQuantity + 1 > stockQty}
+            disabled={
+              pending ||
+              !canSubmit ||
+              (selected.stockQty !== null && numericQuantity + 1 > stockQty)
+            }
             onClick={() => stepQuantity(1)}
           >
             <Plus />
           </Button>
         </div>
+        {selected.quickWithdrawalAmounts.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            {selected.quickWithdrawalAmounts.map((amount) => (
+              <Button
+                key={amount}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  pending || !canSubmit || (selected.stockQty !== null && Number(amount) > stockQty)
+                }
+                onClick={() => onQuantityChange(amount)}
+              >
+                {amount} {selected.unit}
+              </Button>
+            ))}
+          </div>
+        )}
         {quantityError ? (
           <p id={quantityId + "-error"} role="alert" className="text-destructive mt-2 text-sm">
             {quantityError}

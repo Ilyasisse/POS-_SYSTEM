@@ -1,3 +1,6 @@
+import Link from "next/link";
+import { inventoryCafeteriaScope } from "@/lib/inventory/cafeteria-context";
+import { hasPermission } from "@/lib/auth/permissions";
 import { AdminPage } from "@/components/admin/shared";
 import { ToastOnMount, type ToastTone } from "@/components/ui/toast";
 import { prisma } from "@/lib/prisma";
@@ -58,54 +61,60 @@ export default async function AdminInventoryPage({ searchParams }: AdminInventor
     "all",
   );
   const user = await requirePermission(PERMISSIONS.ADMIN_ACCESS);
+  const canConfigure =
+    (user.role === "ADMIN" || user.role === "MANAGER") &&
+    hasPermission(user, PERMISSIONS.INVENTORY_MANAGE);
+  const inactive = canConfigure && params?.inactive === "1";
   const { today, selectedDate, canSelectDate } = inventoryDateSelection(user.role, params?.date);
   const dateRange = inventoryDateRange(selectedDate);
   const notice = getInventoryEmailMessage(params?.inventoryEmail);
 
-  const [supplies, movements, takenTodayMovements] = await Promise.all([
-    prisma.inventorySupply.findMany({
-      where: {
-        isActive: true,
-      },
-      orderBy: {
-        name: "asc",
-      },
-    }),
-    prisma.inventoryMovement.findMany({
-      where: {
-        occurredAt: dateRange,
-        itemType: "Supply",
-        supplyId: {
-          not: null,
+  const [supplies, movements, takenTodayMovements] = await prisma.$transaction(async (tx) => {
+    const { supplies: scope } = await inventoryCafeteriaScope(tx, user.id);
+    return Promise.all([
+      tx.inventorySupply.findMany({
+        where: {
+          ...scope,
+          isActive: !inactive,
         },
-      },
-      include: { supply: { select: { unit: true } } },
-      take: 8,
-      orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
-    }),
-    prisma.inventoryMovement.findMany({
-      where: {
-        itemType: "Supply",
-        supplyId: {
-          not: null,
+        orderBy: {
+          name: "asc",
         },
-        delta: {
-          lt: 0,
+      }),
+      tx.inventoryMovement.findMany({
+        where: {
+          occurredAt: dateRange,
+          itemType: "Supply",
+          supply: { is: scope },
         },
-        occurredAt: inventoryDateRange(today),
-        reason: "TAKEN",
-      },
-      select: {
-        id: true,
-        itemName: true,
-        delta: true,
-      },
-    }),
-  ]);
+        include: { supply: { select: { unit: true } } },
+        take: 8,
+        orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
+      }),
+      tx.inventoryMovement.findMany({
+        where: {
+          itemType: "Supply",
+          supply: { is: scope },
+          delta: {
+            lt: 0,
+          },
+          occurredAt: inventoryDateRange(today),
+          reason: "TAKEN",
+        },
+        select: {
+          id: true,
+          itemName: true,
+          delta: true,
+        },
+      }),
+    ]);
+  });
 
   const enrichedSupplies = supplies.map((supply) => {
     const stockUnit = supplyStockUnit(supply);
-    const stockQty = supplyDisplayQuantity(supply.stockQty, stockUnit.factor);
+    const stockQty = supply.trackStock
+      ? supplyDisplayQuantity(supply.stockQty, stockUnit.factor)
+      : null;
     return {
       id: supply.id,
       name: supply.name,
@@ -114,14 +123,19 @@ export default async function AdminInventoryPage({ searchParams }: AdminInventor
       step: stockUnit.step,
       hasUnitMapping: supply.canonicalUnit !== null,
       stockQty,
-      stockQtyLabel: supplyQuantityLabel(stockQty, stockUnit.label),
-      lowStockThreshold: supplyDisplayQuantity(supply.lowStockThreshold, stockUnit.factor),
-      status: getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold),
+      stockQtyLabel:
+        stockQty === null ? "Not tracked" : supplyQuantityLabel(stockQty, stockUnit.label),
+      lowStockThreshold: supply.trackStock
+        ? supplyDisplayQuantity(supply.lowStockThreshold, stockUnit.factor)
+        : null,
+      status: supply.trackStock
+        ? getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold)
+        : ("NOT_TRACKED" as const),
     };
   });
   const summary = enrichedSupplies.reduce<StatusSummary>(
     (accumulator, supply) => {
-      addStatus(accumulator, supply.status);
+      if (supply.status !== "NOT_TRACKED") addStatus(accumulator, supply.status);
       return accumulator;
     },
     { ok: 0, low: 0, out: 0 },
@@ -130,26 +144,55 @@ export default async function AdminInventoryPage({ searchParams }: AdminInventor
   return (
     <AdminPage title="Inventory" description="Track stock levels and manage inventory">
       <InventoryNotice notice={notice} />
-      <InventorySummary summary={summary} takenTodayCount={takenTodayMovements.length} />
-      <InventoryDateSelector
-        key={selectedDate}
-        date={selectedDate}
-        today={today}
-        canSelectDate={canSelectDate}
-        filters={{ q: params?.q ?? "", status: statusFilter }}
-      />
-      <CreateSupplyForm />
-      <InventorySupplyWorkspace
-        key={JSON.stringify([params?.q ?? "", statusFilter, selectedDate])}
-        supplies={enrichedSupplies}
-        movementDate={selectedDate}
-        updateStock={updateSupplyInventory}
-        restock={adjustSupplyInventory}
-        initialSearch={params?.q ?? ""}
-        initialFilter={
-          { all: "ALL", ok: "OK", low: "LOW", out: "OUT" }[statusFilter] as "ALL" | InventoryStatus
-        }
-      />
+      {canConfigure && (
+        <Link
+          className="text-sm underline"
+          href={inactive ? "/admin/inventory" : "/admin/inventory?inactive=1"}
+        >
+          {inactive ? "View active supplies" : "View inactive supplies"}
+        </Link>
+      )}
+      {inactive ? (
+        <div className="grid gap-2">
+          {supplies.length ? (
+            supplies.map((supply) => (
+              <Link
+                key={supply.id}
+                className="text-sm underline"
+                href={`/admin/inventory/${supply.id}`}
+              >
+                {supply.name}
+              </Link>
+            ))
+          ) : (
+            <p>No inactive supplies.</p>
+          )}
+        </div>
+      ) : (
+        <>
+          <InventorySummary summary={summary} takenTodayCount={takenTodayMovements.length} />
+          <InventoryDateSelector
+            key={selectedDate}
+            date={selectedDate}
+            today={today}
+            canSelectDate={canSelectDate}
+            filters={{ q: params?.q ?? "", status: statusFilter }}
+          />
+          {canConfigure && <CreateSupplyForm />}
+          <InventorySupplyWorkspace
+            key={JSON.stringify([params?.q ?? "", statusFilter, selectedDate])}
+            supplies={enrichedSupplies}
+            movementDate={selectedDate}
+            updateStock={updateSupplyInventory}
+            restock={adjustSupplyInventory}
+            initialSearch={params?.q ?? ""}
+            initialFilter={
+              { all: "ALL", ok: "OK", low: "LOW", out: "OUT" }[statusFilter] as
+                "ALL" | InventoryStatus
+            }
+          />
+        </>
+      )}
       <RecentInventoryActivity
         movements={movements.map((movement) => {
           const display = supplyMovementDisplay(movement);

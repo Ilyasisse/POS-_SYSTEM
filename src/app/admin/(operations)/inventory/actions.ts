@@ -26,6 +26,7 @@ import {
   configureInventoryCafeteria,
   configureSupplyCreationCafeteria,
   InventoryAccessError,
+  lockInventorySupplies,
 } from "@/lib/inventory/cafeteria-context";
 
 // Reads a string field from an inventory form and removes extra spaces.
@@ -43,6 +44,8 @@ async function requireInventoryAccess() {
   return requirePermission(PERMISSIONS.INVENTORY_MANAGE);
 }
 type SupplyFormField =
+  | "trackStock"
+  | "lowStockAlertsEnabled"
   | "name"
   | "unit"
   | "stockQty"
@@ -83,8 +86,38 @@ function readSupplyQuantity(
   }
 }
 
+function readStockPreferences(formData: FormData, creating = false) {
+  const tracking = formData.get("trackStock");
+  const alerts = formData.get("lowStockAlertsEnabled");
+  if (tracking !== "true" && tracking !== "false" && !(creating && tracking === null)) {
+    return { ok: false, field: "trackStock", error: "Choose whether to track stock." } as const;
+  }
+  const trackStock = tracking !== "false";
+  if (alerts !== "true" && alerts !== "false" && !(alerts === null && (creating || !trackStock))) {
+    return {
+      ok: false,
+      field: "lowStockAlertsEnabled",
+      error: "Choose whether to send stock emails.",
+    } as const;
+  }
+  if (!trackStock && alerts === "true") {
+    return {
+      ok: false,
+      field: "lowStockAlertsEnabled",
+      error: "Email alerts require stock tracking.",
+    } as const;
+  }
+  return { ok: true, trackStock, lowStockAlertsEnabled: trackStock && alerts !== "false" } as const;
+}
+
 export async function createSupply(formData: FormData): Promise<SupplyFormResult> {
   const user = await requireInventoryAccess();
+  if (user.role !== "ADMIN" && user.role !== "MANAGER") {
+    return { ok: false, error: "Only administrators and managers can create supplies." };
+  }
+  const preferences = readStockPreferences(formData, true);
+  if (!preferences.ok) return preferences;
+  const { trackStock, lowStockAlertsEnabled } = preferences;
   const name = getString(formData, "name");
   const unit = getString(formData, "unit") || "unit";
   if (!name) return { ok: false, field: "name", error: "Enter a supply name." };
@@ -98,23 +131,40 @@ export async function createSupply(formData: FormData): Promise<SupplyFormResult
     };
   }
 
-  const stock = readSupplyQuantity(formData, "stockQty", mapping.factor, true);
+  const stock = trackStock
+    ? readSupplyQuantity(formData, "stockQty", mapping.factor, true)
+    : ({ ok: true, quantity: new Prisma.Decimal(0) } as const);
   if (!stock.ok) return stock;
-  const threshold = readSupplyQuantity(formData, "lowStockThreshold", mapping.factor, true);
+  const threshold = trackStock
+    ? readSupplyQuantity(formData, "lowStockThreshold", mapping.factor, true)
+    : ({ ok: true, quantity: new Prisma.Decimal(0) } as const);
   if (!threshold.ok) return threshold;
 
   try {
     await prisma.$transaction(async (tx) => {
-      await configureSupplyCreationCafeteria(tx, user.id);
-      await tx.inventorySupply.create({
+      const cafeteriaId = await configureSupplyCreationCafeteria(tx, user.id);
+      const supply = await tx.inventorySupply.create({
         data: {
           name,
+          trackStock,
+          lowStockAlertsEnabled,
           unit,
           stockQty: stock.quantity,
           lowStockThreshold: threshold.quantity,
           canonicalUnit: mapping.canonicalUnit,
           quantityCoverage: mapping.coverage,
-          inventoryAlertStatus: getInventoryAlertStatus(stock.quantity, threshold.quantity),
+          inventoryAlertStatus: trackStock
+            ? getInventoryAlertStatus(stock.quantity, threshold.quantity)
+            : "OK",
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: "inventory.supply.stock_preferences_changed",
+          entityType: "InventorySupply",
+          entityId: supply.id,
+          newValue: { cafeteriaId, trackStock, lowStockAlertsEnabled },
         },
       });
     });
@@ -233,9 +283,12 @@ async function saveSupplyInventory(
     result = await prisma.$transaction(
       async (tx) => {
         await configureInventoryCafeteria(tx, user.id, supplyId);
+        await lockInventorySupplies(tx, [supplyId]);
         const supply = await tx.inventorySupply.findUnique({ where: { id: supplyId } });
         if (!supply?.isActive)
           return { ok: false, error: "This supply is no longer available." } as const;
+        if (!supply.trackStock)
+          return { ok: false, error: "Stock is not tracked for this supply." } as const;
         if (!supply.canonicalUnit)
           return { ok: false, error: "Configure the stock unit before changing stock." } as const;
 
@@ -401,15 +454,12 @@ export async function editSupply(formData: FormData): Promise<SupplyFormResult> 
       field: "unit",
       error: "Choose a known unit or confirm that each custom unit counts as one.",
     };
-  const stock = readSupplyQuantity(formData, "stockQty", mapping.factor);
-  if (!stock.ok) return stock;
-  const threshold = readSupplyQuantity(formData, "lowStockThreshold", mapping.factor);
-  if (!threshold.ok) return threshold;
   let result;
   try {
     result = await prisma.$transaction(
       async (tx) => {
         await configureInventoryCafeteria(tx, user.id, supplyId);
+        await lockInventorySupplies(tx, [supplyId]);
         const current = await tx.inventorySupply.findUnique({ where: { id: supplyId } });
         if (!current?.isActive)
           return { ok: false, error: "This supply is no longer available." } as const;
@@ -425,6 +475,14 @@ export async function editSupply(formData: FormData): Promise<SupplyFormResult> 
             error: error instanceof Error ? error.message : "Choose a valid stock unit.",
           } as const;
         }
+        const stock = current.trackStock
+          ? readSupplyQuantity(formData, "stockQty", mapping.factor)
+          : ({ ok: true, quantity: current.stockQty } as const);
+        if (!stock.ok) return stock;
+        const threshold = current.trackStock
+          ? readSupplyQuantity(formData, "lowStockThreshold", mapping.factor)
+          : ({ ok: true, quantity: current.lowStockThreshold } as const);
+        if (!threshold.ok) return threshold;
         // Normalize legacy balances once; historical movements keep their original units.
         const factor = editMapping.legacyFactor;
         await tx.inventorySupply.update({
@@ -434,22 +492,27 @@ export async function editSupply(formData: FormData): Promise<SupplyFormResult> 
             unit,
             canonicalUnit: mapping.canonicalUnit,
             quantityCoverage: "COMPLETE",
-            stockQty: current.stockQty.mul(factor),
-            lowStockThreshold: current.lowStockThreshold.mul(factor),
+            ...(current.trackStock &&
+              !current.canonicalUnit && {
+                stockQty: current.stockQty.mul(factor),
+                lowStockThreshold: current.lowStockThreshold.mul(factor),
+              }),
             ...(!current.canonicalUnit && current.standardUnitCost != null
               ? { standardUnitCost: current.standardUnitCost.div(factor) }
               : {}),
           },
         });
-        const alerts = await setSupplyInventoryLevel(
-          tx,
-          supplyId,
-          stock.quantity,
-          threshold.quantity,
-          "SET",
-          "Supply details update",
-          user.id,
-        );
+        const alerts = current.trackStock
+          ? await setSupplyInventoryLevel(
+              tx,
+              supplyId,
+              stock.quantity,
+              threshold.quantity,
+              "SET",
+              "Supply details update",
+              user.id,
+            )
+          : [];
         await tx.auditLog.create({
           data: {
             actorUserId: user.id,
@@ -501,4 +564,121 @@ export async function editSupply(formData: FormData): Promise<SupplyFormResult> 
   } catch {
     return { ok: true, email: "failed" };
   }
+}
+
+export async function saveSupplyStockPreferences(formData: FormData): Promise<SupplyFormResult> {
+  const user = await requireInventoryAccess();
+  if (user.role !== "ADMIN" && user.role !== "MANAGER") {
+    return { ok: false, error: "Only administrators and managers can change stock settings." };
+  }
+  const preferences = readStockPreferences(formData);
+  if (!preferences.ok) return preferences;
+  const { trackStock, lowStockAlertsEnabled } = preferences;
+  const supplyId = getString(formData, "supplyId");
+  const reason = "Stock tracking resumed — physical count";
+  try {
+    const result = await prisma.$transaction(async (tx): Promise<SupplyFormResult> => {
+      const cafeteriaId = await configureInventoryCafeteria(tx, user.id, supplyId);
+      await lockInventorySupplies(tx, [supplyId]);
+      const supply = await tx.inventorySupply.findUniqueOrThrow({ where: { id: supplyId } });
+      if (getString(formData, "version") !== supply.updatedAt.toISOString()) {
+        return { ok: false, error: "This supply changed. Refresh before saving again." };
+      }
+      const modeChanged = supply.trackStock !== trackStock;
+      if (!modeChanged && supply.lowStockAlertsEnabled === lowStockAlertsEnabled)
+        return { ok: true };
+      if (modeChanged && formData.get("confirmTracking") !== "yes") {
+        return { ok: false, field: "trackStock", error: "Confirm the change to stock tracking." };
+      }
+      if (modeChanged && !supply.canonicalUnit) {
+        return {
+          ok: false,
+          field: "trackStock",
+          error: "Configure the supply unit before changing stock tracking.",
+        };
+      }
+      let opening: Prisma.Decimal | undefined;
+      let threshold: Prisma.Decimal | undefined;
+      if (modeChanged && trackStock) {
+        const unit = supplyStockUnit(supply);
+        if (formData.get("stockUnit") !== unit.token) {
+          return {
+            ok: false,
+            field: "stockQty",
+            error: "The stock unit changed. Refresh and try again.",
+          };
+        }
+        const stock = readSupplyQuantity(formData, "stockQty", unit.factor);
+        if (!stock.ok) return stock;
+        if (supply.canonicalUnit === "PIECE" && !stock.quantity.isInteger()) {
+          return {
+            ok: false,
+            field: "stockQty",
+            error: "Enter a whole quantity for this counted supply.",
+          };
+        }
+        const low = readSupplyQuantity(formData, "lowStockThreshold", unit.factor);
+        if (!low.ok) return low;
+        opening = stock.quantity;
+        threshold = low.quantity;
+      }
+      await tx.inventorySupply.update({
+        where: { id: supplyId },
+        data: {
+          trackStock,
+          lowStockAlertsEnabled,
+          ...(!trackStock && { inventoryAlertStatus: "OK" }),
+          ...(modeChanged && { trackingRevision: { increment: 1 } }),
+        },
+      });
+      if (opening !== undefined && threshold !== undefined) {
+        await setSupplyInventoryLevel(
+          tx,
+          supplyId,
+          opening,
+          threshold,
+          "SET",
+          reason,
+          user.id,
+          new Date(),
+          undefined,
+          true,
+        );
+      }
+      await tx.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: "inventory.supply.stock_preferences_changed",
+          entityType: "InventorySupply",
+          entityId: supplyId,
+          reason: opening === undefined ? "Stock settings updated" : reason,
+          previousValue: {
+            cafeteriaId,
+            trackStock: supply.trackStock,
+            lowStockAlertsEnabled: supply.lowStockAlertsEnabled,
+            stockQty: supply.stockQty.toFixed(),
+            lowStockThreshold: supply.lowStockThreshold.toFixed(),
+          },
+          newValue: {
+            cafeteriaId,
+            trackStock,
+            lowStockAlertsEnabled,
+            openingCount: opening?.toFixed() ?? null,
+            lowStockThreshold: (threshold ?? supply.lowStockThreshold).toFixed(),
+          },
+        },
+      });
+      return { ok: true };
+    });
+    if (!result.ok) return result;
+  } catch (error) {
+    if (error instanceof InventoryAccessError) return { ok: false, error: error.message };
+    console.error("Failed to update supply stock settings:", error);
+    return { ok: false, error: "Could not save stock settings. Refresh and try again." };
+  }
+  revalidatePath("/admin");
+  revalidatePath("/admin/inventory");
+  revalidatePath(`/admin/inventory/${supplyId}`);
+  revalidatePath("/inventory");
+  return { ok: true };
 }

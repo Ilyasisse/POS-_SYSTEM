@@ -16,8 +16,16 @@ function load(path, dependencies = {}) {
     exports,
     Date,
     Error,
-    process,
-    console: { error() {} },
+    process: {
+      ...process,
+      env: {
+        ...process.env,
+        RESEND_API_KEY: "test",
+        INVENTORY_ALERT_EMAIL_FROM: "test@example.invalid",
+        INVENTORY_ALERT_EMAIL_TO: "test@example.invalid",
+      },
+    },
+    console: { error() {}, info() {}, warn() {} },
     require(name) {
       if (name === "server-only") return {};
       if (!(name in dependencies)) throw new Error(`Missing test dependency: ${name}`);
@@ -38,6 +46,12 @@ const dates = load("src/lib/inventory/movement-date.ts", {
   }),
 });
 const context = load("src/lib/inventory/cafeteria-context.ts");
+const status = load("src/lib/inventory/stock-status.ts", { "@prisma/client": client });
+const usage = load("src/lib/inventory/supply-movements.ts");
+const stockSettingsMigration = readFileSync(
+  "prisma/migrations/20261223120000_supply_stock_preferences/migration.sql",
+  "utf8",
+);
 const migration = readFileSync(
   "prisma/migrations/20261118054712_inventory_movement_dates/migration.sql",
   "utf8",
@@ -82,6 +96,11 @@ async function fixture({
       "quantityBefore" numeric, "quantityAfter" numeric, "canonicalUnit" text, "dataCoverage" text,
       "standardUnitCostSnapshot" numeric, reason text, note text, "createdAt" timestamp DEFAULT now(),
       "cafeteriaId" text NOT NULL DEFAULT nullif(current_setting('app.cafeteria_id', true), ''));
+    CREATE TABLE "InventoryCountSession" (id text PRIMARY KEY, status text);
+    CREATE TABLE "InventoryCountLine" (id text PRIMARY KEY, "sessionId" text,
+      "productId" text, "supplyId" text, "expectedQuantity" numeric, "physicalQuantity" numeric);
+    INSERT INTO "InventoryCountSession" VALUES ('old-count', 'SUBMITTED');
+    INSERT INTO "InventoryCountLine" VALUES ('old-line', 'old-count', NULL, 'flour', 3000, 3000);
     CREATE TABLE "AuditLog" (id text PRIMARY KEY, "actorUserId" text, action text, "entityType" text,
       "entityId" text, reason text, "previousValue" jsonb, "newValue" jsonb,
       "cafeteriaId" text NOT NULL DEFAULT nullif(current_setting('app.cafeteria_id', true), ''));
@@ -89,10 +108,11 @@ async function fixture({
     INSERT INTO "InventorySupply" VALUES
       ('flour', 'Flour', 'kg', 3000, 1000, true, 'GRAM', 'COMPLETE', 0.01, 'OK', 'cafe-a', now()),
       ('other', 'Other flour', 'kg', 3000, 1000, true, 'GRAM', 'COMPLETE', 0.01, 'OK', 'cafe-b', now());
-    INSERT INTO "InventoryMovement" (id, "cafeteriaId", "createdAt") VALUES ('legacy', 'cafe-a', '2026-01-01');
+    INSERT INTO "InventoryMovement" (id, "cafeteriaId", "createdAt", "quantityBefore", "quantityAfter") VALUES ('legacy', 'cafe-a', '2026-01-01', 2, 1);
   `);
   await db.exec(migration);
   await db.exec(migration); // Backfill must be safe to rerun.
+  await db.exec(stockSettingsMigration);
   let seq = 0;
   function adapter(conn) {
     const insert =
@@ -140,10 +160,11 @@ async function fixture({
         (k, i) => `"${k}" = ${data[k]?.increment !== undefined ? `"${k}" + ` : ""}$${i + 1}`,
       );
       const conditions = [`id = $${values.push(where.id)}`];
+      if (where.trackStock) conditions.push('"trackStock" = true');
       if (where.stockQty?.gte !== undefined)
         conditions.push(`"stockQty" >= $${values.push(value(where.stockQty.gte))}`);
       const result = await conn.query(
-        `UPDATE "InventorySupply" SET ${assignments.join(",")} WHERE ${conditions.join(" AND ")} RETURNING id`,
+        `UPDATE "InventorySupply" SET ${assignments.join(",")}, "updatedAt" = clock_timestamp() WHERE ${conditions.join(" AND ")} RETURNING id`,
         values,
       );
       return { count: result.rows.length };
@@ -159,9 +180,76 @@ async function fixture({
       inventorySupply: {
         create: insert("InventorySupply"),
         findUnique: find,
+        findMany: async ({ where }) => {
+          const rows = (await conn.query('SELECT id FROM "InventorySupply" ORDER BY id')).rows;
+          const supplies = await Promise.all(rows.map(({ id }) => find({ where: { id } })));
+          return supplies.filter(
+            (supply) =>
+              (!where.id?.in || where.id.in.includes(supply.id)) &&
+              (where.isActive === undefined || supply.isActive === where.isActive) &&
+              (where.trackStock === undefined || supply.trackStock === where.trackStock) &&
+              (where.lowStockAlertsEnabled === undefined ||
+                supply.lowStockAlertsEnabled === where.lowStockAlertsEnabled),
+          );
+        },
         findUniqueOrThrow: find,
         update,
         updateMany: update,
+      },
+      product: {
+        findMany: async ({ where }) =>
+          where.id.in.includes("bread")
+            ? [
+                {
+                  id: "bread",
+                  name: "Bread",
+                  recipeVersions: [
+                    {
+                      isActive: true,
+                      effectiveFrom: new Date("2026-01-01"),
+                      effectiveTo: null,
+                      yieldQuantity: new Prisma.Decimal(1),
+                      ingredients: [{ supplyId: "flour", quantity: new Prisma.Decimal(100) }],
+                    },
+                  ],
+                },
+              ]
+            : [],
+      },
+      supplierInvoiceItem: {
+        findMany: async () => [
+          {
+            itemName: "Flour",
+            itemUnit: "bag",
+            quantity: new Prisma.Decimal(2),
+            supplierCatalogItem: {
+              inventorySupply: {
+                ...(await find({ where: { id: "flour" } })),
+                purchaseUnitConversions: [
+                  {
+                    purchaseUnit: "bag",
+                    isActive: true,
+                    canonicalQuantity: new Prisma.Decimal(100),
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+      inventoryCountSession: {
+        findUnique: async ({ where }) => {
+          const [session] = (
+            await conn.query('SELECT * FROM "InventoryCountSession" WHERE id = $1', [where.id])
+          ).rows;
+          if (!session) return null;
+          const lines = (
+            await conn.query('SELECT * FROM "InventoryCountLine" WHERE "sessionId" = $1', [
+              where.id,
+            ])
+          ).rows;
+          return { ...session, lines };
+        },
       },
       stockEvent: { create: insert("StockEvent") },
       inventoryMovement: {
@@ -182,14 +270,28 @@ async function fixture({
     $transaction: (fn) => db.transaction((conn) => fn(adapter(conn))),
   };
   const refreshedPaths = [];
+  const emails = [];
   const ledger = load("src/lib/inventory/stock-ledger.ts", {
     "@prisma/client": client,
     "@/lib/prisma": { prisma },
     "@/lib/inventory/inventory-domain": domain,
+    "@/lib/inventory/cafeteria-context": context,
+    "@/lib/inventory/supply-movements": usage,
+    "./stock-status": status,
   });
   const inventory = load("src/lib/inventory/inventory.ts", {
     "@prisma/client": client,
-    resend: {},
+    resend: {
+      Resend: class {
+        emails = {
+          send: async (message) => {
+            emails.push(message);
+            return { error: null };
+          },
+        };
+      },
+    },
+    "./stock-status": status,
     "@/lib/prisma": { prisma },
     "@/lib/inventory/inventory-domain": domain,
     "@/lib/inventory/stock-ledger": ledger,
@@ -212,11 +314,12 @@ async function fixture({
     },
     "@/lib/inventory/inventory": {
       ...inventory,
-      sendInventoryAlerts: async () => {
+      sendInventoryAlerts: async (alerts) => {
         if (failEmail) throw new Error("forced email failure");
-        return { attempted: 0 };
+        return inventory.sendInventoryAlerts(alerts);
       },
     },
+    "@/lib/inventory/supply-movements": usage,
     "@/lib/inventory/supply-units": units,
     "@/lib/inventory/inventory-domain": domain,
     "@/lib/inventory/movement-date": dates,
@@ -232,6 +335,20 @@ async function fixture({
   return {
     db,
     refreshedPaths,
+    emails,
+    sendDigest: inventory.sendDailyInventorySupplyDigest,
+    runSale: () =>
+      prisma.$transaction((tx) =>
+        inventory.deductProductInventoryForSale(
+          tx,
+          [{ productId: "bread", qty: 2 }],
+          "order-1",
+          actorId,
+        ),
+      ),
+    runReceipt: () =>
+      prisma.$transaction((tx) => ledger.recordSupplierInvoiceReceipts(tx, "invoice-1", actorId)),
+    approveCount: () => ledger.approveInventoryCount("old-count", actorId),
     setActor(id, role = "ADMIN") {
       actorId = id;
       actorRole = role;
@@ -437,10 +554,7 @@ test("Cabitaan withdrawals and restocks record the current time in both historie
     assert.equal(rows.length, 4);
     for (const row of rows) {
       const timestamp = new Date(row.date).getTime();
-      assert.ok(
-        timestamp >= before && timestamp <= after,
-        `Unexpected movement time: ${row.date}`,
-      );
+      assert.ok(timestamp >= before && timestamp <= after, `Unexpected movement time: ${row.date}`);
     }
   } finally {
     await f.db.close();
@@ -801,4 +915,362 @@ test("per-supply quick amounts are exact, admin-only and independent of stock", 
   } finally {
     await f.db.close();
   }
+});
+
+async function settings(f, overrides = {}) {
+  const supplyId = overrides.supplyId ?? "flour";
+  const [supply] = (
+    await f.db.query('SELECT "updatedAt" FROM "InventorySupply" WHERE id = $1', [supplyId])
+  ).rows;
+  return form({
+    version: new Date(supply.updatedAt).toISOString(),
+    trackStock: "false",
+    lowStockAlertsEnabled: "false",
+    confirmTracking: "yes",
+    ...overrides,
+  });
+}
+
+test("migration preserves balances, defaults, and historical movement quantities", async () => {
+  const f = await fixture();
+  try {
+    const [supply] = (
+      await f.db.query(
+        'SELECT "trackStock", "lowStockAlertsEnabled" FROM "InventorySupply" WHERE id = $1',
+        ["flour"],
+      )
+    ).rows;
+    assert.deepEqual(supply, { trackStock: true, lowStockAlertsEnabled: true });
+    const [movement] = (
+      await f.db.query(
+        'SELECT "affectsStock", "quantityBefore", "quantityAfter" FROM "InventoryMovement" WHERE id = $1',
+        ["legacy"],
+      )
+    ).rows;
+    assert.deepEqual(movement, { affectsStock: true, quantityBefore: "2", quantityAfter: "1" });
+    await assert.rejects(f.db.exec('UPDATE "InventorySupply" SET "trackStock" = false'));
+    await assert.rejects(f.db.exec('UPDATE "InventoryMovement" SET "quantityAfter" = NULL'));
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("manager can change one supply and staff and foreign cafeteria requests cannot", async () => {
+  const f = await fixture({ actorRole: "Cabitaan" });
+  try {
+    assert.equal((await f.saveSupplyStockPreferences(await settings(f))).ok, false);
+    assert.equal((await f.createSupply(newSupplyForm({ trackStock: "false" }))).ok, false);
+    f.setActor("staff", "MANAGER");
+    assert.equal(
+      (await f.saveSupplyStockPreferences(await settings(f, { lowStockAlertsEnabled: "true" }))).ok,
+      false,
+    );
+    assert.equal(
+      (await f.saveSupplyStockPreferences(await settings(f, { supplyId: "other" }))).ok,
+      false,
+    );
+    assert.equal((await f.saveSupplyStockPreferences(await settings(f))).ok, true);
+    const rows = (await f.db.query('SELECT id, "trackStock" FROM "InventorySupply" ORDER BY id'))
+      .rows;
+    assert.deepEqual(rows, [
+      { id: "flour", trackStock: false },
+      { id: "other", trackStock: true },
+    ]);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("untracked withdrawals at zero and above a retained balance preserve usage only", async () => {
+  const f = await fixture();
+  try {
+    assert.equal(
+      (await f.createSupply(newSupplyForm({ trackStock: "false", stockQty: "invalid" }))).ok,
+      true,
+    );
+    const [created] = (
+      await f.db.query(
+        'SELECT id, "stockQty", "lowStockThreshold", "inventoryAlertStatus" FROM "InventorySupply" WHERE name = $1',
+        ["Sugar"],
+      )
+    ).rows;
+    assert.equal(created.stockQty, "0.000000");
+    assert.equal(created.lowStockThreshold, "0.000000");
+    assert.equal(created.inventoryAlertStatus, "OK");
+    assert.equal(
+      (await f.takeSupplyInventory(form({ supplyId: created.id, quantity: "2" }))).email,
+      "none",
+    );
+    assert.equal((await f.saveSupplyStockPreferences(await settings(f))).ok, true);
+    assert.equal((await f.adjustSupplyInventory(form({ quantity: "1" }))).ok, false);
+    const movementId = "6f03e126-fe02-4ceb-95ae-f77827c05095";
+    const withdrawal = form({
+      quantity: "20",
+      movementId,
+      trackStock: "true",
+      lowStockAlertsEnabled: "true",
+    });
+    assert.equal((await f.takeSupplyInventory(withdrawal)).email, "none");
+    assert.equal((await f.takeSupplyInventory(withdrawal)).ok, false);
+    const [movement] = (
+      await f.db.query(
+        'SELECT delta, "affectsStock", "quantityBefore", "quantityAfter", "actorUserId" FROM "InventoryMovement" WHERE id = $1',
+        [movementId],
+      )
+    ).rows;
+    assert.deepEqual(movement, {
+      delta: "-20000",
+      affectsStock: false,
+      quantityBefore: null,
+      quantityAfter: null,
+      actorUserId: "staff",
+    });
+    assert.deepEqual(await balances(f.db), { stock: "3000.000000", events: 0, movements: 2 });
+    assert.equal(f.emails.length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("muted tracked stock decrements to OUT without email and the eligible neighbor still alerts", async () => {
+  const f = await fixture();
+  try {
+    assert.equal(
+      (await f.saveSupplyStockPreferences(await settings(f, { trackStock: "true" }))).ok,
+      true,
+    );
+    assert.equal((await f.takeSupplyInventory(form({ quantity: "3" }))).email, "none");
+    const [supply] = (
+      await f.db.query('SELECT "inventoryAlertStatus" FROM "InventorySupply" WHERE id = $1', [
+        "flour",
+      ])
+    ).rows;
+    assert.equal(supply.inventoryAlertStatus, "OUT");
+    assert.deepEqual(await balances(f.db), { stock: "0.000000", events: 1, movements: 1 });
+    f.setActor("other-staff", "MANAGER");
+    assert.equal(
+      (await f.takeSupplyInventory(form({ supplyId: "other", quantity: "3" }))).email,
+      "sent",
+    );
+    assert.equal(f.emails.length, 1);
+    const digest = await f.sendDigest();
+    assert.equal(digest.outOfStockCount, 1);
+    assert.match(f.emails[1].html, /Other flour/);
+    assert.doesNotMatch(f.emails[1].html, />Flour</);
+    assert.equal(
+      (await f.saveSupplyStockPreferences(await settings(f, { supplyId: "other" }))).ok,
+      true,
+    );
+    assert.equal((await f.sendDigest()).reason, "no_eligible_supplies");
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("resuming at zero records an audited adjustment without replay or email", async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.saveSupplyStockPreferences(await settings(f))).ok, true);
+    assert.equal((await f.takeSupplyInventory(form({ quantity: "10" }))).ok, true);
+    assert.equal(
+      (
+        await f.saveSupplyStockPreferences(
+          await settings(f, {
+            trackStock: "true",
+            stockQty: "0",
+            lowStockThreshold: "1",
+            lowStockAlertsEnabled: "true",
+          }),
+        )
+      ).ok,
+      true,
+    );
+    assert.deepEqual(await balances(f.db), { stock: "0.000000", events: 1, movements: 2 });
+    const [event] = (await f.db.query('SELECT reason, "quantityDelta" FROM "StockEvent"')).rows;
+    assert.match(event.reason, /physical count/i);
+    assert.equal(event.quantityDelta, "-3000");
+    const [state] = (
+      await f.db.query(
+        'SELECT "inventoryAlertStatus", "trackingRevision" FROM "InventorySupply" WHERE id = $1',
+        ["flour"],
+      )
+    ).rows;
+    assert.deepEqual(state, { inventoryAlertStatus: "OUT", trackingRevision: 2 });
+    const audits = (await f.db.query('SELECT "newValue" FROM "AuditLog" ORDER BY id')).rows;
+    assert.equal(audits.at(-1).newValue.openingCount, "0");
+    assert.equal(f.emails.length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("untracked recipe consumption and invoice receipts leave stock frozen", async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.runReceipt()).recorded, 1);
+    assert.deepEqual(await balances(f.db), { stock: "3200.000000", events: 1, movements: 0 });
+    assert.equal((await f.saveSupplyStockPreferences(await settings(f))).ok, true);
+    assert.equal((await f.runReceipt()).recorded, 0);
+    assert.equal((await f.runSale()).length, 0);
+    assert.deepEqual(await balances(f.db), { stock: "3200.000000", events: 1, movements: 1 });
+    const [usage] = (
+      await f.db.query(
+        'SELECT delta, "sourceId", "affectsStock", "standardUnitCostSnapshot" FROM "InventoryMovement" WHERE reason = $1',
+        ["RECIPE_USAGE"],
+      )
+    ).rows;
+    assert.deepEqual(usage, {
+      delta: "-200",
+      sourceId: "order-1",
+      affectsStock: false,
+      standardUnitCostSnapshot: "0.01",
+    });
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("a count remains stale even after tracking is resumed", async () => {
+  const f = await fixture();
+  try {
+    assert.equal((await f.saveSupplyStockPreferences(await settings(f))).ok, true);
+    await assert.rejects(f.approveCount(), /start a new count/i);
+    assert.equal(
+      (
+        await f.saveSupplyStockPreferences(
+          await settings(f, {
+            trackStock: "true",
+            stockQty: "3",
+            lowStockThreshold: "1",
+          }),
+        )
+      ).ok,
+      true,
+    );
+    await assert.rejects(f.approveCount(), /start a new count/i);
+    assert.deepEqual(await balances(f.db), { stock: "3000.000000", events: 0, movements: 0 });
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("mobile quantity entry ignores the balance only for untracked supplies", () => {
+  const supply = {
+    hasUnitMapping: true,
+    stockQty: null,
+    stockCanonical: null,
+    canonicalUnit: "GRAM",
+    status: "NOT_TRACKED",
+    factor: "1000",
+    step: "0.000000001",
+    quickWithdrawalAmounts: ["2"],
+  };
+  assert.equal(mobile.isWithdrawable(supply, true), true);
+  assert.equal(mobile.withdrawalPreview(supply, "2").error, undefined);
+  assert.equal(mobile.withdrawalPreview(supply, "2").remaining, undefined);
+  assert.equal(mobile.steppedWithdrawal(supply, "2", 1), "2.5");
+  assert.equal(mobile.withdrawalPresets(supply)[0], "2");
+  assert.match(mobile.withdrawalPreview(supply, "0.0000000001").error, /decimal places/i);
+  assert.match(
+    mobile.withdrawalPreview({ ...supply, canonicalUnit: "PIECE", factor: "1" }, "0.5").error,
+    /whole/i,
+  );
+  assert.match(
+    mobile.withdrawalPreview({ ...supply, stockCanonical: "1000" }, "2").error,
+    /available/i,
+  );
+});
+
+test("a mode change racing a withdrawal, receipt and restock cannot mix stock and usage", async () => {
+  const f = await fixture();
+  try {
+    const disable = await settings(f);
+    const withdrawal = form({
+      quantity: "20",
+      movementId: "6f03e126-fe02-4ceb-95ae-f77827c05095",
+    });
+    const [mode, taken, receipt, restock] = await Promise.all([
+      f.saveSupplyStockPreferences(disable),
+      f.takeSupplyInventory(withdrawal),
+      f.runReceipt(),
+      f.adjustSupplyInventory(form({ quantity: "1" })),
+    ]);
+    if (!mode.ok) {
+      assert.match(mode.error, /changed/i);
+      assert.equal((await f.saveSupplyStockPreferences(await settings(f))).ok, true);
+    }
+    const confirmed = taken.ok ? taken : await f.takeSupplyInventory(withdrawal);
+    assert.equal(confirmed.email, "none");
+    assert.equal((await f.takeSupplyInventory(withdrawal)).ok, false);
+    const restocked = Number(restock.ok);
+    assert.deepEqual(await balances(f.db), {
+      stock: (3000 + receipt.recorded * 200 + restocked * 1000).toFixed(6),
+      events: receipt.recorded + restocked,
+      movements: 1 + restocked,
+    });
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("inventory reporting keeps usage separately and excludes it from valuation", async () => {
+  const scope = { id: { in: ["flour", "veg"] } };
+  const range = { start: new Date("2026-12-28"), end: new Date("2026-12-29") };
+  const tx = {
+    inventorySupply: {
+      findMany: async ({ where }) => {
+        assert.equal(where.trackStock, true);
+        assert.equal(where.isActive, true);
+        assert.equal(where.id, scope.id);
+        return [
+          {
+            id: "flour",
+            name: "Flour",
+            stockQty: new Prisma.Decimal(3000),
+            standardUnitCost: new Prisma.Decimal(0.01),
+            quantityCoverage: "COMPLETE",
+          },
+        ];
+      },
+    },
+    stockEvent: { groupBy: async () => [] },
+    inventoryCountSession: { count: async () => 0 },
+    inventoryMovement: {
+      groupBy: async ({ where }) => {
+        assert.equal(where.affectsStock, false);
+        assert.equal(where.supply.is, scope);
+        return [
+          {
+            supplyId: "veg",
+            itemName: "Khudaar (kg)",
+            canonicalUnit: "GRAM",
+            reason: "TAKEN",
+            _count: 1,
+            _sum: { delta: new Prisma.Decimal(-2000) },
+          },
+        ];
+      },
+    },
+    auditLog: {
+      findMany: async () => [],
+      count: async ({ where }) => {
+        assert.equal(where.AND[1].OR[0].previousValue.equals, false);
+        return 1;
+      },
+    },
+  };
+  const reports = load("src/lib/reports/services/advanced-report-service.ts", {
+    "@prisma/client": client,
+    "@/lib/prisma": { prisma: { $transaction: (fn) => fn(tx) } },
+    "@/lib/inventory/cafeteria-context": {
+      inventoryCafeteriaScope: async () => ({ supplies: scope, cafeteriaId: "cafe-a" }),
+    },
+    "@/lib/reports/services/sales-report-service": {},
+  });
+  const report = await reports.getInventoryReport(range, "staff");
+  assert.equal(report.valuation, "30.00");
+  assert.equal(report.supplies.length, 1);
+  assert.equal(report.movements.length, 0);
+  assert.equal(report.usageOnly[0].quantityTaken, "2000");
+  assert.equal(report.coverage.complete, false);
 });

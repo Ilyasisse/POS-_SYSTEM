@@ -39,7 +39,7 @@ function StockEditForm({
             inputMode="decimal"
             min="0"
             step={supply.step}
-            defaultValue={supply.stockQty}
+            defaultValue={supply.stockQty ?? undefined}
             required
           />
           {form.error?.field === "stockQty" ? (
@@ -57,7 +57,7 @@ function StockEditForm({
             inputMode="decimal"
             min="0"
             step={supply.step}
-            defaultValue={supply.lowStockThreshold}
+            defaultValue={supply.lowStockThreshold ?? undefined}
             required
           />
           {form.error?.field === "lowStockThreshold" ? (
@@ -144,7 +144,9 @@ export default function InventorySupplyDetails({
         <div className="min-w-0">
           <h3 className="text-lg font-semibold wrap-break-word">{supply.name}</h3>
           <p className="text-muted-foreground mt-1 text-sm">
-            {supply.stockQtyLabel} on hand · {stockLabels[supply.status]}
+            {supply.stockQty === null
+              ? stockLabels[supply.status]
+              : supply.stockQtyLabel + " on hand · " + stockLabels[supply.status]}
           </p>
         </div>
         <Button
@@ -162,16 +164,16 @@ export default function InventorySupplyDetails({
           {supply.hasUnitMapping ? "Edit supply details" : "Configure stock unit"}
         </Link>
       </Button>
-      {supply.hasUnitMapping ? (
+      {supply.hasUnitMapping && supply.stockQty !== null ? (
         <>
           <RestockForm {...formProps} action={restock} movementDate={movementDate} />
           <StockEditForm {...formProps} action={updateStock} />
         </>
-      ) : (
+      ) : !supply.hasUnitMapping ? (
         <p className="text-muted-foreground text-sm">
           Configure the stock unit before editing or restocking this supply.
         </p>
-      )}
+      ) : null}
     </div>
   );
 }

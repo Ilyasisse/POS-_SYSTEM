@@ -1,3 +1,7 @@
+import { getInventoryAlertStatus } from "@/lib/inventory/stock-status";
+import { inventoryCafeteriaScope } from "@/lib/inventory/cafeteria-context";
+import { requirePermission } from "@/lib/auth/require-permission";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/prisma";
 import Header from "@/components/admin/dashboard/Header";
 import Dashboard from "@/components/admin/dashboard/Dashboard";
@@ -22,6 +26,32 @@ const weekdayFormatter = new Intl.DateTimeFormat("en-US", {
 
 // Renders the admin dashboard page with live Prisma-backed metrics.
 export default async function AdminPage() {
+  const user = await requirePermission(PERMISSIONS.ADMIN_ACCESS);
+  const inventory = await prisma.$transaction(async (tx) => {
+    const { supplies } = await inventoryCafeteriaScope(tx, user.id);
+    return Promise.all([
+      tx.inventorySupply.findMany({
+        where: { ...supplies, isActive: true, trackStock: true },
+        select: { stockQty: true, lowStockThreshold: true },
+      }),
+      tx.inventoryMovement.findMany({
+        where: { supply: { is: supplies } },
+        take: 2,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          itemName: true,
+          quantityAfter: true,
+          affectsStock: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+  });
+  const [trackedSupplies, recentMovements] = inventory;
+  const lowStockSupplies = trackedSupplies.filter(
+    (supply) => getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold) !== "OK",
+  ).length;
   const now = new Date();
   const { start: todayStart, end: tomorrowStart } = getBusinessDayRange(now);
   const { start: weekStart, end: weekEnd } = getReportingWeekRange(now);
@@ -39,15 +69,11 @@ export default async function AdminPage() {
     todayOrders,
     // Orders created during the current cafe-local week.
     weekOrders,
-    // Supply stock alerts for internal inventory.
-    lowStockSupplies,
     whatsappFailedRuns,
     // Latest orders used by Recent Activity.
     recentOrders,
     // Recently updated products used by Recent Activity.
     recentProducts,
-    // Recent inventory movements used by Recent Activity.
-    recentMovements,
     // New customer accounts created this week.
     newCustomers,
     // Unsettled finalized-invoice bills due on or before tomorrow.
@@ -84,14 +110,6 @@ export default async function AdminPage() {
         createdAt: true,
       },
     }),
-    prisma.inventorySupply.count({
-      where: {
-        isActive: true,
-        inventoryAlertStatus: {
-          in: ["LOW", "OUT"],
-        },
-      },
-    }),
     prisma.supplierOrderRun.count({
       where: { status: "FAILED" },
     }),
@@ -115,18 +133,6 @@ export default async function AdminPage() {
         id: true,
         name: true,
         updatedAt: true,
-      },
-    }),
-    prisma.inventoryMovement.findMany({
-      take: 2,
-      orderBy: {
-        createdAt: "desc",
-      },
-      select: {
-        id: true,
-        itemName: true,
-        quantityAfter: true,
-        createdAt: true,
       },
     }),
     prisma.customer.count({
@@ -236,7 +242,8 @@ export default async function AdminPage() {
         recentProducts={recentProducts}
         recentMovements={recentMovements.map((movement) => ({
           ...movement,
-          quantityAfter: Number(movement.quantityAfter),
+          quantityAfter: movement.quantityAfter?.toNumber() ?? null,
+          affectsStock: movement.affectsStock,
         }))}
         chartPoints={chartPoints}
         totalSales={totalSales}

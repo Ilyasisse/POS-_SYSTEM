@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
+import {
+  configureInventoryCafeteria,
+  lockInventorySupplies,
+} from "@/lib/inventory/cafeteria-context";
+import { getInventoryAlertStatus } from "@/lib/inventory/stock-status";
 import { prisma } from "@/lib/prisma";
 import {
   calculateCountVariance,
@@ -94,9 +99,12 @@ async function mapLegacySupplyUnitAction(formData: FormData) {
     .max(500)
     .parse(formData.get("reason"));
   await prisma.$transaction(async (tx) => {
+    await configureInventoryCafeteria(tx, user.id, supplyId);
+    await lockInventorySupplies(tx, [supplyId]);
     const supply = await tx.inventorySupply.findUniqueOrThrow({
       where: { id: supplyId },
     });
+    if (!supply.trackStock) throw new Error("Stock is not tracked for this supply.");
     if (supply.quantityCoverage === "COMPLETE")
       throw new Error("This supply already has a completed unit mapping.");
     await tx.inventorySupply.update({
@@ -106,6 +114,10 @@ async function mapLegacySupplyUnitAction(formData: FormData) {
         lowStockThreshold: supply.lowStockThreshold.mul(factor),
         canonicalUnit,
         quantityCoverage: "COMPLETE",
+        inventoryAlertStatus: getInventoryAlertStatus(
+          supply.stockQty.mul(factor),
+          supply.lowStockThreshold.mul(factor),
+        ),
       },
     });
     await tx.auditLog.create({
@@ -187,13 +199,14 @@ async function createInventoryCountAction(formData: FormData) {
     .min(1)
     .parse(JSON.parse(String(formData.get("lines") ?? "[]")));
   await prisma.$transaction(async (tx) => {
+    const supplyIds = [...new Set(lines.flatMap((line) => (line.supplyId ? [line.supplyId] : [])))];
+    await lockInventorySupplies(tx, supplyIds);
+    for (const id of supplyIds) await configureInventoryCafeteria(tx, user.id, id);
     const [products, supplies] = await Promise.all([
       tx.product.findMany({
         where: {
           id: {
-            in: lines.flatMap((line) =>
-              line.productId ? [line.productId] : [],
-            ),
+            in: lines.flatMap((line) => (line.productId ? [line.productId] : [])),
           },
         },
       }),
@@ -217,6 +230,8 @@ async function createInventoryCountAction(formData: FormData) {
             const item = line.productId
               ? productMap.get(line.productId)
               : supplyMap.get(line.supplyId!);
+            if (item && "trackStock" in item && "trackingRevision" in item && !item.trackStock)
+              throw new Error(`Stock is not tracked for ${item.name}. Remove it from the count.`);
             if (!item || !item.canonicalUnit)
               throw new Error(
                 "Count target is missing or has incomplete unit mapping.",
@@ -231,6 +246,7 @@ async function createInventoryCountAction(formData: FormData) {
               productId: line.productId ?? null,
               supplyId: line.supplyId ?? null,
               canonicalUnit: item.canonicalUnit,
+              supplyTrackingRevision: "trackingRevision" in item ? item.trackingRevision : 0,
               expectedQuantity: expected,
               physicalQuantity: physical,
               varianceQuantity: calculateCountVariance(expected, physical),

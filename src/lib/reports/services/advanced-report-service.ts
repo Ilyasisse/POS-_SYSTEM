@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@prisma/client";
+import { inventoryCafeteriaScope } from "@/lib/inventory/cafeteria-context";
 import { prisma } from "@/lib/prisma";
 import type { ReportRange } from "@/lib/reports/reporting-calendar";
 import type { ReportQuery } from "@/lib/reports/validation";
@@ -17,50 +18,123 @@ const coverage = (availableFrom: Date | null, range: ReportRange) => ({
       : null,
 });
 
-export async function getInventoryReport(range: ReportRange) {
-  const [supplies, events, counts] = await Promise.all([
-    prisma.inventorySupply.findMany({
-      where: { isActive: true },
-      select: {
-        id: true,
-        name: true,
-        stockQty: true,
-        standardUnitCost: true,
-        quantityCoverage: true,
-      },
-    }),
-    prisma.stockEvent.groupBy({
-      by: ["type"],
-      where: { occurredAt: dateWhere(range) },
-      _sum: { quantityDelta: true },
-      _count: true,
-    }),
-    prisma.inventoryCountSession.findMany({
-      where: { approvedAt: { gte: range.start, lt: range.end } },
-      include: { lines: true },
-    }),
-  ]);
-  const valuation = supplies.reduce(
-    (sum, supply) =>
-      sum.plus(supply.standardUnitCost?.times(supply.stockQty) ?? 0),
-    zero(),
+export async function getInventoryReport(range: ReportRange, actorId: string) {
+  return prisma.$transaction(
+    async (tx) => {
+      const { cafeteriaId, supplies: scope } = await inventoryCafeteriaScope(tx, actorId);
+      const auditScope: Prisma.AuditLogWhereInput = {
+        action: "inventory.supply.stock_preferences_changed",
+        entityType: "InventorySupply",
+        ...(cafeteriaId && { newValue: { path: ["cafeteriaId"], equals: cafeteriaId } }),
+      };
+      const [supplies, events, counts, usage, stateAtStart, trackingGapsDuringRange] =
+        await Promise.all([
+          tx.inventorySupply.findMany({
+            where: { ...scope, isActive: true, trackStock: true },
+            select: {
+              id: true,
+              name: true,
+              stockQty: true,
+              standardUnitCost: true,
+              quantityCoverage: true,
+            },
+          }),
+          tx.stockEvent.groupBy({
+            by: ["type"],
+            where: {
+              occurredAt: dateWhere(range),
+              OR: [{ supply: { is: scope } }, { supplyId: null }],
+            },
+            _sum: { quantityDelta: true },
+            _count: true,
+          }),
+          tx.inventoryCountSession.count({
+            where: {
+              approvedAt: dateWhere(range),
+              ...(cafeteriaId && {
+                lines: { none: { supplyId: { not: null }, NOT: { supply: { is: scope } } } },
+              }),
+            },
+          }),
+          tx.inventoryMovement.groupBy({
+            by: ["supplyId", "itemName", "canonicalUnit", "reason"],
+            where: { supply: { is: scope }, affectsStock: false, occurredAt: dateWhere(range) },
+            _sum: { delta: true },
+            _count: true,
+          }),
+          tx.auditLog.findMany({
+            where: { ...auditScope, createdAt: { lt: range.start } },
+            distinct: ["entityId"],
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: { newValue: true },
+          }),
+          tx.auditLog.count({
+            where: {
+              AND: [
+                auditScope,
+                {
+                  createdAt: dateWhere(range),
+                  OR: [
+                    { previousValue: { path: ["trackStock"], equals: false } },
+                    { newValue: { path: ["trackStock"], equals: false } },
+                  ],
+                },
+              ],
+            },
+          }),
+        ]);
+      const hasTrackingGap =
+        trackingGapsDuringRange > 0 ||
+        stateAtStart.some(
+          ({ newValue }) =>
+            newValue !== null &&
+            typeof newValue === "object" &&
+            !Array.isArray(newValue) &&
+            newValue.trackStock === false,
+        );
+      const reportCoverage = coverage(new Date("2026-08-08T00:00:00.000Z"), range);
+      const valuation = supplies.reduce(
+        (sum, supply) => sum.plus(supply.standardUnitCost?.times(supply.stockQty) ?? 0),
+        zero(),
+      );
+      return {
+        period: range,
+        coverage: hasTrackingGap
+          ? {
+              ...reportCoverage,
+              complete: false,
+              note: [
+                reportCoverage.note,
+                "Some supplies had no tracked balance during this period.",
+              ]
+                .filter(Boolean)
+                .join(" "),
+            }
+          : reportCoverage,
+        valuation: valuation.toFixed(2),
+        supplies: supplies.map((supply) => ({
+          ...supply,
+          stockQty: supply.stockQty.toFixed(3),
+          standardUnitCost: supply.standardUnitCost?.toFixed(6) ?? null,
+        })),
+        movements: events.map((event) => ({
+          type: event.type,
+          quantity: event._sum.quantityDelta?.toFixed(3) ?? "0",
+          count: event._count,
+        })),
+        usageOnly: usage.map((movement) => ({
+          supplyId: movement.supplyId,
+          itemName: movement.itemName,
+          canonicalUnit: movement.canonicalUnit,
+          reason: movement.reason,
+          quantityTaken: movement._sum.delta?.negated().toFixed() ?? "0",
+          count: movement._count,
+        })),
+        approvedCounts: counts,
+      };
+    },
+    { isolationLevel: "RepeatableRead" },
   );
-  return {
-    period: range,
-    coverage: coverage(new Date("2026-08-08T00:00:00.000Z"), range),
-    valuation: valuation.toFixed(2),
-    supplies: supplies.map((s) => ({
-      ...s,
-      stockQty: s.stockQty.toFixed(3),
-      standardUnitCost: s.standardUnitCost?.toFixed(6) ?? null,
-    })),
-    movements: events.map((e) => ({
-      type: e.type,
-      quantity: e._sum.quantityDelta?.toFixed(3) ?? "0",
-      count: e._count,
-    })),
-    approvedCounts: counts.length,
-  };
 }
 
 export async function getKitchenReport(range: ReportRange) {

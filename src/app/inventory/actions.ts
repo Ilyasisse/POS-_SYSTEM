@@ -13,10 +13,12 @@ import {
 } from "@/lib/inventory/supply-units";
 import { getPostHogClient } from "@/lib/posthog-server";
 
+import { recordSupplyUsage } from "@/lib/inventory/supply-movements";
 import { inventoryMovementDate } from "@/lib/inventory/movement-date";
 import {
   configureInventoryCafeteria,
   InventoryAccessError,
+  lockInventorySupplies,
 } from "@/lib/inventory/cafeteria-context";
 
 export type TakeSupplyResult =
@@ -60,9 +62,14 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
     result = await prisma.$transaction(
       async (tx) => {
         await configureInventoryCafeteria(tx, user.id, supplyId);
+        await lockInventorySupplies(tx, [supplyId]);
         const supply = await tx.inventorySupply.findUnique({
           where: { id: supplyId },
           select: {
+            id: true,
+            trackStock: true,
+            quantityCoverage: true,
+            standardUnitCost: true,
             name: true,
             stockQty: true,
             lowStockThreshold: true,
@@ -118,7 +125,7 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
             error: error instanceof Error ? error.message : "Enter a valid quantity.",
           } as const;
         }
-        if (quantity.gt(supply.stockQty)) {
+        if (supply.trackStock && quantity.gt(supply.stockQty)) {
           return {
             ok: false,
             field: "quantity",
@@ -131,14 +138,27 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
           } as const;
         }
 
+        const confirmed = {
+          name: supply.name,
+          quantity: supplyDisplayQuantity(quantity, stockUnit.factor),
+          unit: stockUnit.label,
+        };
+        if (!supply.trackStock) {
+          await recordSupplyUsage(tx, supply, {
+            id: movementId,
+            delta: quantity.negated(),
+            reason: "TAKEN",
+            note: note || "Taken from inventory page",
+            actorUserId: user.id,
+            occurredAt,
+          });
+          return { ok: true as const, quantity, confirmed, alerts: [] };
+        }
+
         return {
           ok: true as const,
           quantity,
-          confirmed: {
-            name: supply.name,
-            quantity: supplyDisplayQuantity(quantity, stockUnit.factor),
-            unit: stockUnit.label,
-          },
+          confirmed,
           alerts: await setSupplyInventoryLevel(
             tx,
             supplyId,
@@ -165,7 +185,7 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
       if (error.code === "P2034")
         return {
           ok: false,
-          error: "Stock changed while saving. Check the current balance before confirming again.",
+          error: "This supply changed while saving. Refresh before confirming again.",
         };
     }
     console.error("Failed to record supply withdrawal:", error);
@@ -180,6 +200,8 @@ export async function takeSupplyInventory(formData: FormData): Promise<TakeSuppl
 
   revalidatePath("/inventory");
   revalidatePath("/admin/inventory");
+  revalidatePath(`/admin/inventory/${supplyId}`);
+  revalidatePath("/admin");
 
   const email = await sendInventoryAlerts(result.alerts).catch((error) => {
     console.error("Failed to send inventory alert:", error);

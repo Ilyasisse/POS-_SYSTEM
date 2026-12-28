@@ -11,9 +11,16 @@ import {
   selectEffectiveRecipe,
 } from "@/lib/inventory/inventory-domain";
 
+import {
+  configureInventoryCafeteria,
+  configureOrderSupplyCafeteria,
+  lockInventorySupplies,
+} from "@/lib/inventory/cafeteria-context";
+import { recordSupplyUsage } from "@/lib/inventory/supply-movements";
+import { getInventoryAlertStatus } from "./stock-status";
+
 type StockTarget =
-  | { productId: string; supplyId?: never }
-  | { productId?: never; supplyId: string };
+  { productId: string; supplyId?: never } | { productId?: never; supplyId: string };
 
 type StockMutation = StockTarget & {
   type: StockEventType;
@@ -75,25 +82,43 @@ export async function appendStockEvent(
         const updated = await tx.inventorySupply.updateMany({
           where: {
             id: input.supplyId!,
+            trackStock: true,
             ...(delta.isNegative() ? { stockQty: { gte: delta.abs() } } : {}),
           },
           data: updateData,
         });
-        if (updated.count !== 1)
+        if (updated.count !== 1) {
+          const target = await tx.inventorySupply.findUnique({
+            where: { id: input.supplyId! },
+            select: { trackStock: true },
+          });
+          if (target && !target.trackStock)
+            throw new Error("Stock is not tracked for this supply.");
           throw new Error(
-            delta.isNegative()
-              ? "Insufficient inventory for this stock event."
-              : "Inventory target not found.",
+            target ? "Insufficient inventory for this stock event." : "Inventory target not found.",
           );
+        }
         const supply = await tx.inventorySupply.findUniqueOrThrow({
           where: { id: input.supplyId! },
           select: {
             stockQty: true,
+            lowStockThreshold: true,
             canonicalUnit: true,
             standardUnitCost: true,
             quantityCoverage: true,
           },
         });
+        if (input.type !== "RECIPE_USAGE" && input.sourceType !== "InventoryAdmin") {
+          await tx.inventorySupply.update({
+            where: { id: input.supplyId!, trackStock: true },
+            data: {
+              inventoryAlertStatus: getInventoryAlertStatus(
+                supply.stockQty,
+                supply.lowStockThreshold,
+              ),
+            },
+          });
+        }
         return { ...supply, standardCost: supply.standardUnitCost };
       })();
   const canonicalUnit = item.canonicalUnit;
@@ -214,7 +239,41 @@ export async function deductSaleInventory(
         ]
       : [];
   });
-  return appendStockEventsInOrder(tx, mutations);
+  const supplyIds = [
+    ...new Set(mutations.flatMap((mutation) => (mutation.supplyId ? [mutation.supplyId] : []))),
+  ];
+  await lockInventorySupplies(tx, supplyIds);
+  const supplies = supplyIds.length
+    ? await tx.inventorySupply.findMany({
+        where: { id: { in: supplyIds } },
+      })
+    : [];
+  const byId = new Map(supplies.map((supply) => [supply.id, supply]));
+  const stockMutations = [];
+  for (const mutation of mutations) {
+    const supply = mutation.supplyId ? byId.get(mutation.supplyId) : undefined;
+    if (supply && actorUserId) await configureInventoryCafeteria(tx, actorUserId, supply.id);
+    else if (supply && sourceOrderId)
+      await configureOrderSupplyCafeteria(tx, sourceOrderId, supply.id);
+    if (supply && !supply.trackStock) {
+      const delta = new Prisma.Decimal(mutation.quantityDelta).toDecimalPlaces(
+        6,
+        Prisma.Decimal.ROUND_HALF_UP,
+      );
+      if (!delta.isZero()) {
+        await recordSupplyUsage(tx, supply, {
+          delta,
+          reason: "RECIPE_USAGE",
+          note: mutation.reason,
+          sourceId: sourceOrderId,
+          actorUserId,
+        });
+      }
+    } else {
+      stockMutations.push(mutation);
+    }
+  }
+  return appendStockEventsInOrder(tx, stockMutations);
 }
 
 export async function recordSupplierInvoiceReceipts(
@@ -233,6 +292,27 @@ export async function recordSupplierInvoiceReceipts(
       },
     },
   });
+  const supplyIds = [
+    ...new Set(
+      items.flatMap((item) =>
+        item.supplierCatalogItem?.inventorySupply
+          ? [item.supplierCatalogItem.inventorySupply.id]
+          : [],
+      ),
+    ),
+  ];
+  await lockInventorySupplies(tx, supplyIds);
+  for (const id of supplyIds) await configureInventoryCafeteria(tx, actorUserId, id);
+  const trackedIds = new Set(
+    supplyIds.length
+      ? (
+          await tx.inventorySupply.findMany({
+            where: { id: { in: supplyIds }, trackStock: true },
+            select: { id: true },
+          })
+        ).map(({ id }) => id)
+      : [],
+  );
   const receiptPlan = items.reduce<{
     mutations: StockMutation[];
     incomplete: number;
@@ -244,6 +324,7 @@ export async function recordSupplierInvoiceReceipts(
         return plan;
       }
       if (catalog.inventorySupply) {
+        if (!trackedIds.has(catalog.inventorySupply.id)) return plan;
         const conversion = catalog.inventorySupply.purchaseUnitConversions.find(
           (candidate) =>
             candidate.isActive &&
@@ -437,22 +518,50 @@ export async function createRecipeVersion(input: {
   });
 }
 
-export async function submitInventoryCount(
-  sessionId: string,
-  submittedByUserId: string,
+async function validateCountSupplyModes(
+  tx: Prisma.TransactionClient,
+  lines: { supplyId: string | null; supplyTrackingRevision: number }[],
+  actorId: string,
 ) {
-  const result = await prisma.inventoryCountSession.updateMany({
-    where: { id: sessionId, status: "DRAFT", lines: { some: {} } },
-    data: { status: "SUBMITTED", submittedByUserId, submittedAt: new Date() },
-  });
-  if (result.count !== 1)
-    throw new Error("Only a non-empty draft count can be submitted.");
+  const supplyIds = lines.flatMap((line) => (line.supplyId ? [line.supplyId] : []));
+  await lockInventorySupplies(tx, supplyIds);
+  for (const line of lines) {
+    if (!line.supplyId) continue;
+    await configureInventoryCafeteria(tx, actorId, line.supplyId);
+    const supply = await tx.inventorySupply.findUniqueOrThrow({
+      where: { id: line.supplyId },
+      select: { name: true, trackStock: true, trackingRevision: true },
+    });
+    if (!supply.trackStock || line.supplyTrackingRevision !== supply.trackingRevision) {
+      throw new Error(
+        `Stock tracking changed for ${supply.name}. Start a new count with currently tracked supplies.`,
+      );
+    }
+  }
 }
 
-export async function approveInventoryCount(
-  sessionId: string,
-  approvedByUserId: string,
-) {
+export async function submitInventoryCount(sessionId: string, submittedByUserId: string) {
+  return prisma.$transaction(
+    async (tx) => {
+      const session = await tx.inventoryCountSession.findUnique({
+        where: { id: sessionId },
+        include: { lines: true },
+      });
+      if (!session || session.status !== "DRAFT" || !session.lines.length) {
+        throw new Error("Only a non-empty draft count can be submitted.");
+      }
+      await validateCountSupplyModes(tx, session.lines, submittedByUserId);
+      const result = await tx.inventoryCountSession.updateMany({
+        where: { id: sessionId, status: "DRAFT" },
+        data: { status: "SUBMITTED", submittedByUserId, submittedAt: new Date() },
+      });
+      if (result.count !== 1) throw new Error("This count has already been submitted.");
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
+}
+
+export async function approveInventoryCount(sessionId: string, approvedByUserId: string) {
   return prisma.$transaction(
     async (tx) => {
       const session = await tx.inventoryCountSession.findUnique({
@@ -461,6 +570,7 @@ export async function approveInventoryCount(
       });
       if (!session || session.status !== "SUBMITTED")
         throw new Error("Only a submitted count can be approved.");
+      await validateCountSupplyModes(tx, session.lines, approvedByUserId);
       await session.lines.reduce<Promise<void>>(
         (pendingLine, line) =>
           pendingLine.then(async () => {

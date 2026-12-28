@@ -7,11 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import SupplyPhoto from "./SupplyPhoto";
 import { stockLabels } from "./stock-labels";
 
 const stockColors = {
   OK: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
   LOW: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  NOT_TRACKED: "bg-muted text-muted-foreground",
   OUT: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
 };
 
@@ -20,13 +22,14 @@ export type CatalogSupply = {
   id: string;
   name: string;
   unit: string;
-  stockQty: string;
+  stockQty: string | null;
+  imageKey?: string | null;
   stockQtyLabel: string;
   status: StockStatus;
   hasUnitMapping: boolean;
 };
 
-const stockFilters: ("ALL" | StockStatus)[] = ["ALL", "OK", "LOW", "OUT",];
+const stockFilters: ("ALL" | StockStatus)[] = ["ALL", "OK", "LOW", "OUT", "NOT_TRACKED"];
 
 export default function SupplyCatalog<T extends CatalogSupply>({
   supplies,
@@ -133,9 +136,17 @@ export default function SupplyCatalog<T extends CatalogSupply>({
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="dark:bg-secondary dark:text-secondary-foreground rounded-2xl bg-amber-100 p-2.5 text-amber-900">
-                    <Package aria-hidden="true" className="size-5" />
-                  </span>
+                  {supply.imageKey ? (
+                    <SupplyPhoto
+                      supplyId={supply.id}
+                      imageKey={supply.imageKey}
+                      className="w-14 rounded-lg"
+                    />
+                  ) : (
+                    <span className="dark:bg-secondary dark:text-secondary-foreground rounded-2xl bg-amber-100 p-2.5 text-amber-900">
+                      <Package aria-hidden="true" className="size-5" />
+                    </span>
+                  )}
                   <span
                     className={cn(
                       "rounded-full px-2.5 py-1 text-xs font-semibold",
@@ -153,7 +164,7 @@ export default function SupplyCatalog<T extends CatalogSupply>({
                     {supply.name}
                   </h3>
                   <p className="text-muted-foreground mt-1 text-sm">
-                    {supply.stockQtyLabel} on hand
+                    {supply.stockQty === null ? supply.unit : supply.stockQtyLabel + " on hand"}
                   </p>
                   {!supply.hasUnitMapping ? (
                     <p className="text-muted-foreground mt-1 text-xs">{mappingMessage}</p>

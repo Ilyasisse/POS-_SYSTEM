@@ -30,12 +30,13 @@ export async function getExportData(
   report: ExportReport,
   range: ReportRange,
   query: ReportQuery,
+  actorId: string,
 ) {
   if (report === "sales") return getSalesReport(range, query);
+  if (report === "inventory") return getInventoryReport(range, actorId);
   if (report === "finance") return getFinanceReport(range, query);
   return (
     {
-      inventory: getInventoryReport,
       staff: getStaffReport,
       kitchen: getKitchenReport,
       customers: getCustomerReport,
