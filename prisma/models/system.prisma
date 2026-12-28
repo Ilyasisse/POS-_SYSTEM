@@ -1,0 +1,63 @@
+model CafeSetting {
+  id                     String   @id @default("default")
+  businessName           String   @default("Mash Allah Cafe")
+  currencyCode           String   @default("USD")
+  timezone               String   @default("Africa/Nairobi")
+  businessDayStartMinute Int      @default(420)
+  businessDayEndMinute   Int      @default(300)
+  weekStartDay           Int      @default(6)
+  onlineOrderingEnabled  Boolean  @default(true)
+  onlineOrderStartMinute Int      @default(0)
+  onlineOrderEndMinute   Int      @default(0)
+  updatedByUserId        String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  updatedBy              Staff?   @relation("CafeSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([updatedByUserId])
+}
+
+model AuditLog {
+  actorCustomerId   String?
+  actorCustomer     Customer? @relation("AuditLogActorCustomer", fields: [actorCustomerId], references: [id], onDelete: SetNull)
+  id                String    @id @default(cuid())
+  actorUserId       String?
+  action            String
+  entityType        String
+  entityId          String
+  reason            String?
+  previousValue     Json?
+  newValue          Json?
+  relatedEntityType String?
+  relatedEntityId   String?
+  createdAt         DateTime  @default(now())
+  actor             Staff?    @relation("AuditLogActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorCustomerId])
+  @@index([entityType, entityId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@index([relatedEntityType, relatedEntityId])
+}
+
+model ReportExportAudit {
+  id          String   @id @default(cuid())
+  actorUserId String
+  report      String
+  format      String
+  filters     Json
+  createdAt   DateTime @default(now())
+  actor       Staff    @relation("ReportExportActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([actorUserId, createdAt])
+}
+
+model SchedulerLease {
+  key        String   @id
+  ownerToken String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([expiresAt])
+}

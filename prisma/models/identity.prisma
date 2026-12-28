@@ -1,0 +1,134 @@
+/// Staff profile. id is the existing Supabase Auth user ID.
+model Staff {
+  id                                  String                           @id
+  phoneNumber                         String?                          @unique
+  fullName                            String
+  availability                        StaffAvailability                @default(OFFLINE)
+  lastSeenAt                          DateTime?
+  isActive                            Boolean                          @default(true)
+  role                                UserRole                         @default(CASHIER)
+  email                               String                           @unique
+  station                             Station?
+  createdAt                           DateTime                         @default(now())
+  updatedAt                           DateTime                         @updatedAt
+  kitchenTransitions                  KitchenTransitionEvent[]         @relation("KitchenTransitionActor")
+  stockEventsCreated                  StockEvent[]                     @relation("StockEventActor")
+  auditLogsCreated                    AuditLog[]                       @relation("AuditLogActor")
+  orders                              Order[]                          @relation("Cashier")
+  waiterOrders                        Order[]                          @relation("WaiterOrders")
+  assignedItems                       OrderItem[]                      @relation("AssignedOrderItems")
+  claimedKitchenTickets               KitchenTicketState[]             @relation("KitchenTicketClaimant")
+  payments                            Payment[]
+  paymentRequests                     PaymentRequest[]                 @relation("PaymentRequestCashier")
+  paymentDeferrals                    PaymentDeferral[]                @relation("PaymentDeferralCashier")
+  mobileMoneyReceiptsAssigned         MobileMoneyReceipt[]             @relation("MobileMoneyReceiptAssignee")
+  shifts                              Shift[]                          @relation("WaiterShifts")
+  shiftsSettled                       Shift[]                          @relation("ShiftSettledBy")
+  waiterBalanceInitialization         WaiterBalanceInitialization?     @relation("WaiterBalanceOwner")
+  waiterBalanceInitializationsCreated WaiterBalanceInitialization[]    @relation("WaiterBalanceCreatedBy")
+  supplierBillsSettled                SupplierBill[]                   @relation("SupplierBillSettledBy")
+  supplierPaymentsRecorded            SupplierPayment[]                @relation("SupplierPaymentRecordedBy")
+  supplierPaymentAllocationsApplied   SupplierPaymentAllocation[]      @relation("SupplierPaymentAllocationAppliedBy")
+  supplyPurchasesCreated              SupplyPurchase[]                 @relation("SupplyPurchaseCreatedBy")
+  supplyCatalogItemsCreated           SupplyCatalogItem[]              @relation("SupplyCatalogItemCreatedBy")
+  supplyDaysClosed                    SupplyDay[]                      @relation("SupplyDayClosedBy")
+  supplyDaysReopened                  SupplyDay[]                      @relation("SupplyDayReopenedBy")
+  supplierPurchaseOrdersCreated       SupplierPurchaseOrder[]          @relation("SupplierPurchaseOrderCreatedBy")
+  supplierInvoicesCreated             SupplierInvoice[]                @relation("SupplierInvoiceCreatedBy")
+  supplierInvoicesFinalized           SupplierInvoice[]                @relation("SupplierInvoiceFinalizedBy")
+  supplierInvoicesVoided              SupplierInvoice[]                @relation("SupplierInvoiceVoidedBy")
+  supplierInvoiceRecurrencesCreated   SupplierInvoiceRecurrence[]      @relation("SupplierInvoiceRecurrenceCreatedBy")
+  supplierInvoiceRecurrencesPaused    SupplierInvoiceRecurrence[]      @relation("SupplierInvoiceRecurrencePausedBy")
+  dailyCashSalaryRatesCreated         DailySalaryRate[]                @relation("DailySalaryRateCreatedBy")
+  dailyCashSalaryOverrides            DailyCashDay[]                   @relation("DailyCashSalaryOverriddenBy")
+  dailyCashSalaryPayments             DailyCashDay[]                   @relation("DailyCashSalaryPaidBy")
+  dailyCashFinalizations              DailyCashDay[]                   @relation("DailyCashFinalizedBy")
+  dailyCashManualExpensesCreated      DailyCashManualExpense[]         @relation("DailyCashManualExpenseCreatedBy")
+  dailyCashSupplierPaymentsRecorded   DailyCashSupplierPayment[]       @relation("DailyCashSupplierPaymentRecordedBy")
+  supplierOrderSchedulesCreated       SupplierOrderSchedule[]          @relation("SupplierOrderScheduleCreatedBy")
+  supplierOrderScheduleRecipients     SupplierOrderScheduleRecipient[]
+  supplierOrderRunRecipients          SupplierOrderRunRecipient[]
+  cafeSettingsUpdated                 CafeSetting[]                    @relation("CafeSettingUpdatedBy")
+  salesAdjustmentsCreated             SalesAdjustment[]                @relation("SalesAdjustmentActor")
+  salesAdjustmentsApproved            SalesAdjustment[]                @relation("SalesAdjustmentApprover")
+  productCostsChanged                 Product[]                        @relation("ProductStandardCostChangedBy")
+  supplyCostsChanged                  InventorySupply[]                @relation("SupplyStandardCostChangedBy")
+  recipeVersionsCreated               RecipeVersion[]                  @relation("RecipeVersionCreatedBy")
+  stockEventsApproved                 StockEvent[]                     @relation("StockEventApprover")
+  inventoryCountsCreated              InventoryCountSession[]          @relation("InventoryCountCreatedBy")
+  inventoryCountsSubmitted            InventoryCountSession[]          @relation("InventoryCountSubmittedBy")
+  inventoryCountsApproved             InventoryCountSession[]          @relation("InventoryCountApprovedBy")
+  kitchenTargetsUpdated               KitchenPreparationTarget[]       @relation("KitchenTargetUpdatedBy")
+  kitchenQualityEvents                KitchenQualityEvent[]            @relation("KitchenQualityActor")
+  incidentsReported                   OperationalIncident[]            @relation("IncidentReporter")
+  incidentsAssigned                   OperationalIncident[]            @relation("IncidentAssignee")
+  cleaningRunsAssigned                CleaningChecklistRun[]           @relation("CleaningRunAssignee")
+  cleaningRunsCompleted               CleaningChecklistRun[]           @relation("CleaningRunCompletedBy")
+  cleaningTasksCompleted              CleaningChecklistRunTask[]       @relation("CleaningTaskCompletedBy")
+  dailyCashSupplyPaymentsRecorded     DailyCashSupplyPayment[]         @relation("DailyCashSupplyPaymentRecordedBy")
+  dailyCashSavingsDepositsRecorded    DailyCashSavingsDeposit[]        @relation("DailyCashSavingsDepositRecordedBy")
+  employmentProfile                   EmploymentProfile?
+  scheduledShifts                     ScheduledShift[]                 @relation("ScheduledShiftWorker")
+  scheduledShiftsCreated              ScheduledShift[]                 @relation("ScheduledShiftCreator")
+  clockEvents                         ClockEvent[]                     @relation("ClockEventWorker")
+  attendanceApprovals                 AttendanceRecord[]               @relation("AttendanceApprover")
+  attendanceRecords                   AttendanceRecord[]               @relation("AttendanceWorker")
+  payrollAdjustmentsCreated           PayrollAdjustment[]              @relation("PayrollAdjustmentActor")
+  payrollAdjustmentsApproved          PayrollAdjustment[]              @relation("PayrollAdjustmentApprover")
+  payrollRunsCreated                  PayrollRun[]                     @relation("PayrollRunCreator")
+  payrollRunsApproved                 PayrollRun[]                     @relation("PayrollRunApprover")
+  payrollRunsFinalized                PayrollRun[]                     @relation("PayrollRunFinalizer")
+  payrollAdjustments                  PayrollAdjustment[]              @relation("PayrollAdjustmentWorker")
+  payrollLines                        PayrollLine[]                    @relation("PayrollLineWorker")
+  expenseCategoriesCreated            ExpenseCategory[]                @relation("ExpenseCategoryCreator")
+  expensesRecorded                    ExpenseTransaction[]             @relation("ExpenseActor")
+  expensesApproved                    ExpenseTransaction[]             @relation("ExpenseApprover")
+  ownerWithdrawalsRecorded            OwnerWithdrawal[]                @relation("OwnerWithdrawalActor")
+  supplierReceivingsRecorded          SupplierReceiving[]              @relation("SupplierReceivingActor")
+  customerFeedbackRecorded            CustomerFeedback[]               @relation("CustomerFeedbackActor")
+  complaintsAssigned                  ComplaintCase[]                  @relation("ComplaintAssignee")
+  complaintsResolved                  ComplaintCase[]                  @relation("ComplaintResolver")
+  complaintsRecorded                  ComplaintCase[]                  @relation("ComplaintActor")
+  reportExports                       ReportExportAudit[]              @relation("ReportExportActor")
+
+  @@index([role, isActive])
+  @@index([role, availability, lastSeenAt])
+  @@index([station])
+}
+
+/// Customer profile. id is the verified Supabase Auth user ID.
+/// Credentials remain in Supabase auth.users; customers have no staff role.
+model Customer {
+  kitchenTransitions KitchenTransitionEvent[] @relation("KitchenTransitionActorCustomer")
+  stockEventsCreated StockEvent[]             @relation("StockEventActorCustomer")
+  auditLogsCreated   AuditLog[]               @relation("AuditLogActorCustomer")
+  id                 String                   @id
+  phoneNumber        String?                  @unique
+  fullName           String
+  isActive           Boolean                  @default(true)
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  email              String                   @unique
+  orders             Order[]                  @relation("CustomerOrders")
+  checkouts          CustomerCheckout[]
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  CASHIER
+  WAITER
+  COOK
+  BARISTA
+  Cabitaan
+  SUPPLIER
+  CLEANER
+  CUSTOMER
+}
+
+enum StaffAvailability {
+  AVAILABLE
+  BUSY
+  AWAY
+  OFFLINE
+}

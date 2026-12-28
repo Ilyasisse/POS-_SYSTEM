@@ -1,0 +1,32 @@
+model Shift {
+  id              String    @id @default(cuid())
+  userId          String
+  openedAt        DateTime  @default(now())
+  closedAt        DateTime?
+  openingAmount   Decimal   @default(0)
+  closingAmount   Decimal?
+  businessDate    DateTime? @db.Date
+  reportedSales   Decimal?
+  settledByUserId String?
+  updatedAt       DateTime  @updatedAt
+  waiter          Staff     @relation("WaiterShifts", fields: [userId], references: [id])
+  settledBy       Staff?    @relation("ShiftSettledBy", fields: [settledByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, businessDate])
+  @@index([openedAt])
+  @@index([userId, openedAt])
+  @@index([settledByUserId])
+}
+
+model WaiterBalanceInitialization {
+  id                    String   @id @default(cuid())
+  waiterId              String   @unique
+  effectiveBusinessDate DateTime @db.Date
+  openingBalance        Decimal
+  createdByUserId       String
+  createdAt             DateTime @default(now())
+  waiter                Staff    @relation("WaiterBalanceOwner", fields: [waiterId], references: [id])
+  createdBy             Staff    @relation("WaiterBalanceCreatedBy", fields: [createdByUserId], references: [id])
+
+  @@index([createdByUserId])
+}

@@ -6,11 +6,14 @@ import { useEffect, useRef, useState, useTransition, type FormEvent } from "reac
 import { ArrowLeft, CheckCircle, History, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import SupplyPhoto from "@/components/inventory/SupplyPhoto";
 import { cn } from "@/lib/utils";
 import type { TakeSupplyResult } from "./actions";
 import { isWithdrawable, type MobileMovement, type MobileSupply } from "./mobile-inventory-data";
+import InventoryCardSkeletons from "./InventoryCardSkeletons";
 import MobileWithdrawal from "./MobileWithdrawal";
+import styles from "./loading.module.css";
 
 const filters = [
   { value: "ALL", label: "All" },
@@ -49,6 +52,7 @@ export default function MobileInventory({
   const [filter, setFilter] = useState<Filter>("ALL");
   const [success, setSuccess] = useState<{ date: string; result: Confirmed } | null>(null);
   const [changingDate, startDateChange] = useTransition();
+  const [refreshingHistory, startHistoryRefresh] = useTransition();
   const root = useRef<HTMLElement>(null);
   const scroll = useRef(0);
   const focusTarget = useRef<string | null>(null);
@@ -95,6 +99,7 @@ export default function MobileInventory({
     window.history.pushState({ inventoryView: next }, "");
     currentView.current = next;
     setView(next);
+    if (next === "history") startHistoryRefresh(() => router.refresh());
   }
 
   function back() {
@@ -105,7 +110,7 @@ export default function MobileInventory({
   function showHistory(confirmed?: Confirmed) {
     if (currentView.current !== "withdrawal") return;
     if (confirmed) setSuccess({ date, result: confirmed });
-    else router.refresh();
+    else startHistoryRefresh(() => router.refresh());
     setSelection(null);
     window.history.replaceState({ inventoryView: "history" }, "");
     currentView.current = "history";
@@ -125,6 +130,7 @@ export default function MobileInventory({
   const active = selection && supplies.find((supply) => supply.id === selection.id);
   const taking = view === "withdrawal" && selection;
   const history = view === "history";
+  const loadingHistory = history && (changingDate || refreshingHistory);
 
   return (
     <section
@@ -182,6 +188,7 @@ export default function MobileInventory({
                   id="mobile-inventory-history"
                   className="size-11"
                   aria-label="Recent withdrawals"
+                  disabled={changingDate}
                   onClick={() => open("history", "mobile-inventory-history")}
                 >
                   <History aria-hidden="true" />
@@ -197,7 +204,7 @@ export default function MobileInventory({
               <form
                 key={date}
                 onSubmit={changeDate}
-                aria-busy={changingDate}
+                aria-busy={changingDate || loadingHistory}
                 className="flex flex-wrap items-center gap-2"
               >
                 <label htmlFor="mobile-inventory-date" className="text-sm font-medium">
@@ -212,7 +219,12 @@ export default function MobileInventory({
                   required
                   className="bg-card h-11 max-w-full min-w-32 flex-1 text-base"
                 />
-                <Button type="submit" variant="outline" disabled={changingDate} className="min-h-11">
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={changingDate || loadingHistory}
+                  className="min-h-11"
+                >
                   {changingDate ? "Loading…" : "Use date"}
                 </Button>
               </form>
@@ -223,7 +235,14 @@ export default function MobileInventory({
             )}
 
             {history ? (
-              <WithdrawalHistory movements={movements} onBack={back} />
+              <WithdrawalHistory movements={movements} onBack={back} loading={loadingHistory} />
+            ) : changingDate ? (
+              <>
+                <p role="status" className="sr-only">
+                  Loading supplies…
+                </p>
+                <InventoryCardSkeletons />
+              </>
             ) : (
               <MobileCatalog
                 supplies={supplies}
@@ -246,13 +265,35 @@ export default function MobileInventory({
 function WithdrawalHistory({
   movements,
   onBack,
+  loading,
 }: {
   movements: MobileMovement[];
+  loading: boolean;
   onBack: () => void;
 }) {
   return (
     <>
-      {movements.length ? (
+      {loading ? (
+        <>
+          <p role="status" className="sr-only">
+            Loading withdrawals…
+          </p>
+          <ul aria-hidden="true" className="space-y-2">
+            {Array.from({ length: 4 }, (_, index) => (
+              <li
+                key={index}
+                className="border-border bg-card grid grid-cols-[3.5rem_minmax(0,1fr)] gap-2 rounded-xl border p-2"
+              >
+                <Skeleton className={cn(styles.wave, "aspect-[4/3] rounded-lg")} />
+                <div className="space-y-2">
+                  <Skeleton className={cn(styles.wave, "h-4 w-3/4")} />
+                  <Skeleton className={cn(styles.wave, "h-3 w-1/3")} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : movements.length ? (
         <ul className="space-y-2" aria-label="Withdrawals on the selected date">
           {movements.map((movement) => (
             <li
@@ -263,6 +304,7 @@ function WithdrawalHistory({
                 supplyId={movement.supplyId}
                 imageKey={movement.imageKey}
                 className="rounded-lg"
+                loadingClassName={styles.wave}
               />
               <div className="min-w-0">
                 <div className="flex flex-wrap justify-between gap-x-2">
@@ -407,7 +449,12 @@ function MobileSupplyCard({
         onClick={() => onSelect(supply, id)}
         className="border-border bg-card focus-visible:outline-ring flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border text-left focus-visible:outline-2 focus-visible:outline-offset-2 enabled:cursor-pointer enabled:hover:border-amber-500"
       >
-        <SupplyPhoto supplyId={supply.id} imageKey={supply.imageKey} className="w-full" />
+        <SupplyPhoto
+          supplyId={supply.id}
+          imageKey={supply.imageKey}
+          className="w-full"
+          loadingClassName={styles.wave}
+        />
         <span className="grid min-w-0 gap-1 p-2">
           <strong className="text-sm wrap-anywhere">{supply.name}</strong>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

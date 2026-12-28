@@ -1,0 +1,177 @@
+model SupplierOrderSchedule {
+  id                      String                           @id @default(cuid())
+  name                    String
+  supplierId              String
+  timeZone                String                           @default("Africa/Nairobi")
+  firstInviteAt           DateTime
+  firstSupplierSendAt     DateTime
+  nextInviteAt            DateTime?
+  nextSupplierSendAt      DateTime?
+  reminderIntervalMinutes Int
+  recurrenceUnit          SupplierOrderRecurrenceUnit?
+  recurrenceInterval      Int                              @default(1)
+  endAt                   DateTime?
+  deliveryLeadDays        Int                              @default(1)
+  isActive                Boolean                          @default(true)
+  deletedAt               DateTime?
+  createdByUserId         String
+  createdAt               DateTime                         @default(now())
+  updatedAt               DateTime                         @updatedAt
+  supplier                Supplier                         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy               Staff                            @relation("SupplierOrderScheduleCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  recipients              SupplierOrderScheduleRecipient[]
+  runs                    SupplierOrderRun[]
+
+  @@index([isActive, nextInviteAt])
+  @@index([supplierId, isActive])
+  @@index([createdByUserId, createdAt])
+}
+
+model SupplierOrderScheduleRecipient {
+  id         String                @id @default(cuid())
+  scheduleId String
+  userId     String
+  createdAt  DateTime              @default(now())
+  schedule   SupplierOrderSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  user       Staff                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([scheduleId, userId])
+  @@index([userId])
+}
+
+model SupplierOrderRun {
+  id                      String                          @id @default(cuid())
+  scheduleId              String
+  sequence                Int
+  supplierId              String
+  supplierName            String
+  supplierPhone           String
+  timeZone                String
+  inviteAt                DateTime
+  supplierSendAt          DateTime
+  reminderIntervalMinutes Int
+  deliveryLeadDays        Int
+  status                  SupplierOrderRunStatus          @default(SCHEDULED)
+  purchaseOrderId         String?                         @unique
+  failureReason           String?
+  finalizedAt             DateTime?
+  createdAt               DateTime                        @default(now())
+  updatedAt               DateTime                        @updatedAt
+  schedule                SupplierOrderSchedule           @relation(fields: [scheduleId], references: [id], onDelete: Restrict)
+  supplier                Supplier                        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  purchaseOrder           SupplierPurchaseOrder?          @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  recipients              SupplierOrderRunRecipient[]
+  deliveries              SupplierOrderWhatsAppDelivery[]
+
+  @@unique([scheduleId, sequence])
+  @@index([status, inviteAt])
+  @@index([status, supplierSendAt])
+  @@index([supplierId, createdAt])
+}
+
+model SupplierOrderRunRecipient {
+  id             String                          @id @default(cuid())
+  runId          String
+  userId         String
+  employeeName   String
+  phone          String
+  tokenHash      String                          @unique
+  status         SupplierOrderRecipientStatus    @default(PENDING)
+  invitedAt      DateTime?
+  lastReminderAt DateTime?
+  reminderCount  Int                             @default(0)
+  respondedAt    DateTime?
+  createdAt      DateTime                        @default(now())
+  updatedAt      DateTime                        @updatedAt
+  run            SupplierOrderRun                @relation(fields: [runId], references: [id], onDelete: Cascade)
+  user           Staff                           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  responseItems  SupplierOrderResponseItem[]
+  deliveries     SupplierOrderWhatsAppDelivery[]
+
+  @@unique([runId, userId])
+  @@index([runId, status])
+  @@index([userId, createdAt])
+}
+
+model SupplierOrderResponseItem {
+  id                    String                    @id @default(cuid())
+  recipientId           String
+  supplierCatalogItemId String
+  quantity              Decimal                   @db.Decimal(12, 3)
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  recipient             SupplierOrderRunRecipient @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  supplierCatalogItem   SupplierCatalogItem       @relation(fields: [supplierCatalogItemId], references: [id], onDelete: Restrict)
+
+  @@unique([recipientId, supplierCatalogItemId])
+  @@index([supplierCatalogItemId])
+}
+
+model SupplierOrderWhatsAppDelivery {
+  id                     String                           @id @default(cuid())
+  runId                  String
+  recipientId            String?
+  dedupeKey              String                           @unique
+  type                   SupplierOrderWhatsAppMessageType
+  recipientPhone         String
+  provider               WhatsAppProvider                 @default(TWILIO)
+  status                 WhatsAppDeliveryStatus           @default(PENDING)
+  providerMessageId      String?                          @unique
+  providerMediaReference String?
+  attempts               Int                              @default(0)
+  lastAttemptAt          DateTime?
+  acceptedAt             DateTime?
+  deliveredAt            DateTime?
+  readAt                 DateTime?
+  failedAt               DateTime?
+  errorMessage           String?
+  createdAt              DateTime                         @default(now())
+  updatedAt              DateTime                         @updatedAt
+  run                    SupplierOrderRun                 @relation(fields: [runId], references: [id], onDelete: Cascade)
+  recipient              SupplierOrderRunRecipient?       @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([runId, type, status])
+  @@index([recipientId, createdAt])
+  @@index([status, lastAttemptAt])
+}
+
+enum SupplierOrderRecurrenceUnit {
+  DAY
+  WEEK
+  MONTH
+}
+
+enum SupplierOrderRunStatus {
+  SCHEDULED
+  COLLECTING
+  FINALIZING
+  SENT
+  SKIPPED
+  FAILED
+  CANCELLED
+}
+
+enum SupplierOrderRecipientStatus {
+  PENDING
+  RESPONDED
+  NO_ORDER
+}
+
+enum SupplierOrderWhatsAppMessageType {
+  INVITATION
+  REMINDER
+  SUPPLIER_ORDER
+}
+
+enum WhatsAppProvider {
+  META
+  TWILIO
+}
+
+enum WhatsAppDeliveryStatus {
+  PENDING
+  ACCEPTED
+  DELIVERED
+  READ
+  FAILED
+}

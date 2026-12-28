@@ -1,0 +1,30 @@
+.wave {
+  position: relative;
+  overflow: hidden;
+  animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wave::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(
+      100deg,
+      transparent 20%,
+      color-mix(in oklab, var(--foreground) 14%, transparent) 50%,
+      transparent 80%
+    );
+    animation: inventory-shimmer 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes inventory-shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}

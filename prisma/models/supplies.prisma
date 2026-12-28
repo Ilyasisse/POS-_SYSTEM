@@ -1,0 +1,56 @@
+model SupplyCatalogItem {
+  id               String           @id @default(cuid())
+  name             String
+  unit             String
+  defaultUnitPrice Decimal          @db.Decimal(14, 4)
+  isActive         Boolean          @default(true)
+  createdByUserId  String
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  createdBy        Staff            @relation("SupplyCatalogItemCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  purchases        SupplyPurchase[]
+
+  @@unique([name, unit])
+  @@index([isActive, name])
+  @@index([createdByUserId, createdAt])
+}
+
+model SupplyDay {
+  id               String                   @id @default(cuid())
+  purchaseDate     DateTime                 @unique @db.Date
+  closedTotal      Decimal?                 @db.Decimal(14, 2)
+  closedAt         DateTime?
+  closedByUserId   String?
+  reopenedAt       DateTime?
+  reopenedByUserId String?
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
+  closedBy         Staff?                   @relation("SupplyDayClosedBy", fields: [closedByUserId], references: [id], onDelete: Restrict)
+  reopenedBy       Staff?                   @relation("SupplyDayReopenedBy", fields: [reopenedByUserId], references: [id], onDelete: Restrict)
+  purchases        SupplyPurchase[]         @relation("SupplyPurchasesByDate")
+  payments         DailyCashSupplyPayment[]
+
+  @@index([closedAt, purchaseDate])
+  @@index([closedByUserId])
+  @@index([reopenedByUserId])
+}
+
+model SupplyPurchase {
+  id              String             @id @default(cuid())
+  purchaseDate    DateTime           @db.Date
+  catalogItemId   String?
+  itemName        String
+  unit            String             @default("unit")
+  quantity        Decimal            @db.Decimal(12, 3)
+  unitPrice       Decimal            @db.Decimal(14, 4)
+  createdByUserId String
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  createdBy       Staff              @relation("SupplyPurchaseCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  catalogItem     SupplyCatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+  day             SupplyDay          @relation("SupplyPurchasesByDate", fields: [purchaseDate], references: [purchaseDate], onDelete: Restrict)
+
+  @@index([purchaseDate])
+  @@index([catalogItemId])
+  @@index([createdByUserId, purchaseDate])
+}

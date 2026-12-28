@@ -1,0 +1,54 @@
+model ExpenseCategory {
+  id              String               @id @default(cuid())
+  name            String               @unique
+  isActive        Boolean              @default(true)
+  createdByUserId String
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  createdBy       Staff                @relation("ExpenseCategoryCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  expenses        ExpenseTransaction[]
+}
+
+model ExpenseTransaction {
+  id               String          @id @default(cuid())
+  categoryId       String
+  vendor           String?
+  amount           Decimal         @db.Decimal(14, 2)
+  paymentMethod    String?
+  paidAt           DateTime        @db.Date
+  receiptReference String?
+  isFixed          Boolean         @default(false)
+  isRecurring      Boolean         @default(false)
+  status           ExpenseStatus   @default(PENDING)
+  note             String?
+  createdByUserId  String
+  approvedByUserId String?
+  approvedAt       DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  category         ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy        Staff           @relation("ExpenseActor", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy       Staff?          @relation("ExpenseApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([paidAt, status])
+  @@index([categoryId, paidAt])
+}
+
+model OwnerWithdrawal {
+  id               String   @id @default(cuid())
+  amount           Decimal  @db.Decimal(14, 2)
+  withdrawnAt      DateTime @db.Date
+  reason           String
+  receiptReference String?
+  createdByUserId  String
+  createdAt        DateTime @default(now())
+  createdBy        Staff    @relation("OwnerWithdrawalActor", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([withdrawnAt])
+}
+
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  VOIDED
+}
