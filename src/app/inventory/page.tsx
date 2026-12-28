@@ -1,8 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import InventoryDateSelector from "@/components/inventory/InventoryDateSelector";
-import { inventoryDateRange } from "@/lib/inventory/movement-date";
-import { getTodaySupplyDateKey, resolveSupplyDateKey } from "@/lib/supplies/supply-purchases";
+import { inventoryDateRange, inventoryDateSelection } from "@/lib/inventory/movement-date";
+import { getTodaySupplyDateKey } from "@/lib/supplies/supply-purchases";
 import { bodyFont, displayFont } from "@/components/customer/customer-order-styles";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -38,13 +38,14 @@ function addStatus(summary: StatusSummary, status: "OK" | "LOW" | "OUT") {
 export default async function InventoryPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ date?: string }>;
+  searchParams?: Promise<{ date?: string | string[] }>;
 }) {
-  const selectedDate = resolveSupplyDateKey((await searchParams)?.date);
-  const today = getTodaySupplyDateKey();
-  const dateRange = inventoryDateRange(selectedDate);
-
   const user = await requirePermission(PERMISSIONS.INVENTORY_VIEW, { stations: ["CABITAAN"] });
+  const { today, selectedDate, canSelectDate } = inventoryDateSelection(
+    user.role,
+    (await searchParams)?.date,
+  );
+  const dateRange = inventoryDateRange(selectedDate);
   const canTake = hasPermission(user, PERMISSIONS.INVENTORY_MANAGE);
   const [supplies, takenMovements, takenCount] = await prisma.$transaction(
     async (tx) => {
@@ -175,6 +176,7 @@ export default async function InventoryPage({
           key={`date-selector:${selectedDate}`}
           date={selectedDate}
           today={today}
+          canSelectDate={canSelectDate}
         />
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -286,6 +288,7 @@ export default async function InventoryPage({
         supplies={catalog}
         movements={movements}
         canTake={canTake}
+        canSelectDate={canSelectDate}
         date={selectedDate}
         today={today}
         takeSupply={takeSupplyInventory}

@@ -4,12 +4,22 @@ import { Input } from "@/components/ui/input";
 export default function InventoryDateSelector({
   date,
   today,
+  canSelectDate,
   filters = {},
 }: {
   date: string;
   today: string;
+  canSelectDate: boolean;
   filters?: Record<string, string>;
 }) {
+  if (!canSelectDate) {
+    return (
+      <p className="bg-card rounded-2xl border p-4 text-sm font-medium">
+        Inventory date <time dateTime={date}>{date}</time>
+      </p>
+    );
+  }
+
   return (
     <form className="bg-card grid gap-3 rounded-2xl border p-4 sm:flex sm:items-end">
       {Object.entries(filters).map(([name, value]) => (
