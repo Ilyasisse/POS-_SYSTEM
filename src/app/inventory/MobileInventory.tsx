@@ -10,7 +10,9 @@ import SupplyPhoto from "@/components/inventory/SupplyPhoto";
 import { cn } from "@/lib/utils";
 import type { TakeSupplyResult } from "./actions";
 import { isWithdrawable, type MobileMovement, type MobileSupply } from "./mobile-inventory-data";
+import InventoryCardSkeletons from "./InventoryCardSkeletons";
 import MobileWithdrawal from "./MobileWithdrawal";
+import styles from "./loading.module.css";
 
 const filters = [
   { value: "ALL", label: "All" },
@@ -216,6 +218,13 @@ export default function MobileInventory({
 
             {history ? (
               <WithdrawalHistory movements={movements} onBack={back} />
+            ) : changingDate ? (
+              <>
+                <p role="status" className="sr-only">
+                  Loading supplies…
+                </p>
+                <InventoryCardSkeletons />
+              </>
             ) : (
               <MobileCatalog
                 supplies={supplies}
@@ -399,7 +408,12 @@ function MobileSupplyCard({
         onClick={() => onSelect(supply, id)}
         className="border-border bg-card focus-visible:outline-ring flex h-full w-full min-w-0 flex-col overflow-hidden rounded-xl border text-left focus-visible:outline-2 focus-visible:outline-offset-2 enabled:cursor-pointer enabled:hover:border-amber-500"
       >
-        <SupplyPhoto supplyId={supply.id} imageKey={supply.imageKey} className="w-full" />
+        <SupplyPhoto
+          supplyId={supply.id}
+          imageKey={supply.imageKey}
+          className="w-full"
+          loadingClassName={styles.wave}
+        />
         <span className="grid min-w-0 gap-1 p-2">
           <strong className="text-sm wrap-anywhere">{supply.name}</strong>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
