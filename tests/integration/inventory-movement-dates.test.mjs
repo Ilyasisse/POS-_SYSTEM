@@ -1212,3 +1212,65 @@ test("a mode change racing a withdrawal, receipt and restock cannot mix stock an
     await f.db.close();
   }
 });
+
+test("inventory reporting keeps usage separately and excludes it from valuation", async () => {
+  const scope = { id: { in: ["flour", "veg"] } };
+  const range = { start: new Date("2026-12-28"), end: new Date("2026-12-29") };
+  const tx = {
+    inventorySupply: {
+      findMany: async ({ where }) => {
+        assert.equal(where.trackStock, true);
+        assert.equal(where.isActive, true);
+        assert.equal(where.id, scope.id);
+        return [
+          {
+            id: "flour",
+            name: "Flour",
+            stockQty: new Prisma.Decimal(3000),
+            standardUnitCost: new Prisma.Decimal(0.01),
+            quantityCoverage: "COMPLETE",
+          },
+        ];
+      },
+    },
+    stockEvent: { groupBy: async () => [] },
+    inventoryCountSession: { count: async () => 0 },
+    inventoryMovement: {
+      groupBy: async ({ where }) => {
+        assert.equal(where.affectsStock, false);
+        assert.equal(where.supply.is, scope);
+        return [
+          {
+            supplyId: "veg",
+            itemName: "Khudaar (kg)",
+            canonicalUnit: "GRAM",
+            reason: "TAKEN",
+            _count: 1,
+            _sum: { delta: new Prisma.Decimal(-2000) },
+          },
+        ];
+      },
+    },
+    auditLog: {
+      findMany: async () => [],
+      count: async ({ where }) => {
+        assert.equal(where.AND[1].OR[0].previousValue.equals, false);
+        return 1;
+      },
+    },
+  };
+  const reports = load("src/lib/reports/services/advanced-report-service.ts", {
+    "@prisma/client": client,
+    "@/lib/prisma": { prisma: { $transaction: (fn) => fn(tx) } },
+    "@/lib/inventory/cafeteria-context": {
+      inventoryCafeteriaScope: async () => ({ supplies: scope, cafeteriaId: "cafe-a" }),
+    },
+    "@/lib/reports/services/sales-report-service": {},
+  });
+  const report = await reports.getInventoryReport(range, "staff");
+  assert.equal(report.valuation, "30.00");
+  assert.equal(report.supplies.length, 1);
+  assert.equal(report.movements.length, 0);
+  assert.equal(report.usageOnly[0].quantityTaken, "2000");
+  assert.equal(report.coverage.complete, false);
+});
