@@ -27,7 +27,7 @@ export async function getInventoryReport(range: ReportRange, actorId: string) {
         entityType: "InventorySupply",
         ...(cafeteriaId && { newValue: { path: ["cafeteriaId"], equals: cafeteriaId } }),
       };
-      const [supplies, events, counts, usage, stateAtStart, disabledDuringRange] =
+      const [supplies, events, counts, usage, stateAtStart, trackingGapsDuringRange] =
         await Promise.all([
           tx.inventorySupply.findMany({
             where: { ...scope, isActive: true, trackStock: true },
@@ -72,13 +72,19 @@ export async function getInventoryReport(range: ReportRange, actorId: string) {
             where: {
               AND: [
                 auditScope,
-                { createdAt: dateWhere(range), newValue: { path: ["trackStock"], equals: false } },
+                {
+                  createdAt: dateWhere(range),
+                  OR: [
+                    { previousValue: { path: ["trackStock"], equals: false } },
+                    { newValue: { path: ["trackStock"], equals: false } },
+                  ],
+                },
               ],
             },
           }),
         ]);
       const hasTrackingGap =
-        disabledDuringRange > 0 ||
+        trackingGapsDuringRange > 0 ||
         stateAtStart.some(
           ({ newValue }) =>
             newValue !== null &&
