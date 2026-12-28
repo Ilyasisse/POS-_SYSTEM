@@ -1,5 +1,7 @@
 "use client";
 
+import { useId } from "react";
+import { Switch } from "radix-ui";
 import { Input } from "@/components/ui/input";
 
 type Props = {
@@ -9,32 +11,55 @@ type Props = {
   setAlerts: (alerts: boolean) => void;
 };
 
+function StockPreferenceSwitch({
+  label,
+  enabled,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  enabled: boolean;
+  disabled?: boolean;
+  onChange: (enabled: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex min-h-9 items-center gap-2">
+      <Switch.Root
+        id={id}
+        type="button"
+        checked={enabled}
+        disabled={disabled}
+        onCheckedChange={onChange}
+        className="peer bg-muted-foreground/35 data-[state=checked]:bg-primary focus-visible:ring-ring relative h-5 w-9 shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50"
+      >
+        <Switch.Thumb className="bg-background block size-4 translate-x-0.5 rounded-full shadow-sm transition-transform data-[state=checked]:translate-x-[1.125rem]" />
+      </Switch.Root>
+      <label htmlFor={id} className="peer-disabled:text-muted-foreground text-sm">
+        {label}
+      </label>
+    </div>
+  );
+}
+
 export function StockPreferenceSwitches({ track, setTrack, alerts, setAlerts }: Props) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={track}
-          onChange={(event) => {
-            setTrack(event.target.checked);
-            if (!event.target.checked) setAlerts(false);
-          }}
-        />
-        Track stock
-      </label>
+      <StockPreferenceSwitch
+        label="Track stock"
+        enabled={track}
+        onChange={(enabled) => {
+          setTrack(enabled);
+          if (!enabled) setAlerts(false);
+        }}
+      />
       <input type="hidden" name="trackStock" value={String(track)} />
-      <label className="has-disabled:text-muted-foreground flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={alerts}
-          disabled={!track}
-          onChange={(event) => setAlerts(event.target.checked)}
-        />
-        Low-stock email alerts
-      </label>
+      <StockPreferenceSwitch
+        label="Low-stock email alerts"
+        enabled={alerts}
+        disabled={!track}
+        onChange={setAlerts}
+      />
       <input type="hidden" name="lowStockAlertsEnabled" value={String(track && alerts)} />
     </div>
   );

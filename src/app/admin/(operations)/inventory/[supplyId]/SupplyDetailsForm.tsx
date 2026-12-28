@@ -37,7 +37,7 @@ export default function SupplyDetailsForm({ supply }: { supply: SupplyDetails })
           </label>
           <p className="text-muted-foreground text-sm">
             The stock unit tells the app how to measure this supply. For example, 1 kg is stored as
-            1,000 g; taking 0.5 kg removes 500 g. Counted units such as boxes are counted
+            1,000 g; a 0.5 kg withdrawal records 500 g. Counted units such as boxes are counted
             individually. Older supplies need this confirmed before stock can be changed.
           </p>
           <label className="flex items-start gap-2 text-sm">

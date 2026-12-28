@@ -57,7 +57,7 @@ export default function SupplyStockPreferencesForm({
           />
           {opening && <OpeningStockFields unit={supply.unit} whole={supply.whole} />}
           {changed && (
-            <label className="flex items-start gap-2 text-sm">
+            <label key={String(alerts)} className="flex items-start gap-2 text-sm">
               <input type="checkbox" name="confirmTracking" value="yes" required className="mt-1" />
               {opening
                 ? `Use this physical count and keep stock emails ${alerts ? "on" : "off"}.`
