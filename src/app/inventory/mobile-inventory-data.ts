@@ -18,10 +18,21 @@ export type MobileMovement = {
   imageKey: string | null;
   name: string;
   quantityLabel: string;
+  desktopQuantityLabel: string;
   occurredAt: string;
   timeLabel: string;
   note: string | null;
 };
+
+export type WithdrawalHistoryPage = {
+  movements: MobileMovement[];
+  totalCount: number;
+  nextCursor: string | null;
+  hasMore: boolean;
+};
+
+export type WithdrawalHistoryResult =
+  { ok: true; page: WithdrawalHistoryPage } | { ok: false; error: string; retryable: boolean };
 
 export function isWithdrawable(supply: MobileSupply, canTake: boolean) {
   return (

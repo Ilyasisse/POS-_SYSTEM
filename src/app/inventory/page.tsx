@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import InventoryDateSelector from "@/components/inventory/InventoryDateSelector";
-import { inventoryDateRange, inventoryDateSelection } from "@/lib/inventory/movement-date";
-import { getTodaySupplyDateKey } from "@/lib/supplies/supply-purchases";
+import { inventoryDateSelection } from "@/lib/inventory/movement-date";
+import { readWithdrawalHistory } from "@/lib/inventory/withdrawal-history";
 import { bodyFont, displayFont } from "@/components/customer/customer-order-styles";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
@@ -10,13 +11,13 @@ import { getInventoryAlertStatus } from "@/lib/inventory/inventory";
 import {
   supplyDisplayQuantity,
   supplyQuantityLabel,
-  supplyMovementDisplay,
   supplyStockUnit,
 } from "@/lib/inventory/supply-units";
 import { prisma } from "@/lib/prisma";
 import { takeSupplyInventory } from "./actions";
 import InventorySupplyPicker from "./InventorySupplyPicker";
 import MobileInventory from "./MobileInventory";
+import DesktopWithdrawalHistory from "./DesktopWithdrawalHistory";
 import { configureSupplyCreationCafeteria } from "@/lib/inventory/cafeteria-context";
 
 type StatusSummary = {
@@ -45,50 +46,24 @@ export default async function InventoryPage({
     user.role,
     (await searchParams)?.date,
   );
-  const dateRange = inventoryDateRange(selectedDate);
   const canTake = hasPermission(user, PERMISSIONS.INVENTORY_MANAGE);
-  const [supplies, takenMovements, takenCount] = await prisma.$transaction(
+  const [supplies, history] = await prisma.$transaction(
     async (tx) => {
       const cafeteriaId = await configureSupplyCreationCafeteria(tx, user.id);
-      const movementWhere: Prisma.InventoryMovementWhereInput = {
-        itemType: "Supply",
-        delta: { lt: 0 },
-        occurredAt: dateRange,
-        reason: "TAKEN",
-      };
       let supplyScope: Prisma.InventorySupplyWhereInput = {};
       if (cafeteriaId) {
         const owned = await tx.$queryRaw<{ id: string }[]>`
         SELECT supply.id FROM public."InventorySupply" supply
         WHERE to_jsonb(supply)->>'cafeteriaId' = ${cafeteriaId}
       `;
-        const ids = owned.map(({ id }) => id);
-        supplyScope = { id: { in: ids } };
-
-        const unlinked = await tx.$queryRaw<{ id: string }[]>`
-        SELECT movement.id FROM public."InventoryMovement" movement
-        WHERE movement."supplyId" IS NULL
-          AND movement."occurredAt" >= ${dateRange.gte}
-          AND movement."occurredAt" < ${dateRange.lt}
-          AND to_jsonb(movement)->>'cafeteriaId' = ${cafeteriaId}
-      `;
-        movementWhere.OR = [
-          { supplyId: { in: ids } },
-          { id: { in: unlinked.map(({ id }) => id) } },
-        ];
+        supplyScope = { id: { in: owned.map(({ id }) => id) } };
       }
       return Promise.all([
         tx.inventorySupply.findMany({
           where: { ...supplyScope, isActive: true },
           orderBy: [{ stockQty: "asc" }, { name: "asc" }],
         }),
-        tx.inventoryMovement.findMany({
-          where: movementWhere,
-          include: { supply: { select: { unit: true, imageKey: true } } },
-          take: 12,
-          orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
-        }),
-        tx.inventoryMovement.count({ where: movementWhere }),
+        readWithdrawalHistory(tx, cafeteriaId, selectedDate),
       ]);
     },
     { isolationLevel: "RepeatableRead" },
@@ -116,26 +91,7 @@ export default async function InventoryPage({
       imageKey: supply.imageKey,
     };
   });
-  const movements = takenMovements.map((movement) => {
-    const display = supplyMovementDisplay(movement);
-    const hasTime =
-      getTodaySupplyDateKey(movement.createdAt) === getTodaySupplyDateKey(movement.occurredAt);
-    return {
-      id: movement.id,
-      supplyId: movement.supplyId,
-      imageKey: movement.supply?.imageKey ?? null,
-      name: display.name,
-      quantityLabel: [display.quantity.replace(/^-/, "−"), display.unit].filter(Boolean).join(" "),
-      occurredAt: movement.occurredAt.toISOString(),
-      timeLabel: movement.occurredAt.toLocaleString("en-GB", {
-        month: "short",
-        day: "numeric",
-        ...(hasTime && { hour: "2-digit", minute: "2-digit" }),
-        timeZone: "Africa/Nairobi",
-      }),
-      note: movement.note === "Taken from inventory page" ? null : movement.note,
-    };
-  });
+  const historyRevision = randomUUID();
   const summary = supplies.reduce<StatusSummary>(
     (accumulator, supply) => {
       addStatus(accumulator, getInventoryAlertStatus(supply.stockQty, supply.lowStockThreshold));
@@ -206,7 +162,7 @@ export default async function InventoryPage({
             <p className="text-muted-foreground text-sm font-semibold tracking-[0.14em] uppercase">
               {selectedDate === today ? "Taken Today" : "Taken on selected date"}
             </p>
-            <p className="text-foreground mt-2 text-3xl font-bold">{takenCount}</p>
+            <p className="text-foreground mt-2 text-3xl font-bold">{history.totalCount}</p>
           </div>
         </section>
 
@@ -230,54 +186,7 @@ export default async function InventoryPage({
           )}
         />
 
-        <section className="border-border bg-card/88 rounded-3xl border p-4 shadow-[0_22px_65px_rgba(44,28,17,0.12)] sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-foreground text-lg font-bold">Recent Taken</h2>
-            <span className="text-muted-foreground text-sm">{selectedDate}</span>
-          </div>
-
-          <div className="mt-3 space-y-2">
-            {takenMovements.length === 0 ? (
-              <div className="border-border text-muted-foreground rounded-xl border border-dashed p-5 text-center text-sm">
-                No supplies taken on this date.
-              </div>
-            ) : (
-              takenMovements.map((movement) => {
-                const display = supplyMovementDisplay(movement);
-                return (
-                  <div
-                    key={movement.id}
-                    className="border-border bg-muted/50 min-w-0 rounded-xl border p-3"
-                  >
-                    <div className="flex min-w-0 items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="wrap-break-words text-foreground text-sm font-semibold">
-                          {display.name}
-                        </p>
-                        <p className="text-muted-foreground mt-1 text-xs">
-                          {movement.occurredAt.toLocaleDateString("en-US", {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                            timeZone: "Africa/Nairobi",
-                          })}
-                        </p>
-                      </div>
-                      <span className="max-w-[45%] shrink-0 rounded-full bg-red-50 px-2.5 py-1 text-right text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-300">
-                        {supplyQuantityLabel(display.quantity, display.unit)}
-                      </span>
-                    </div>
-                    {movement.note ? (
-                      <p className="wrap-break-words text-muted-foreground mt-2 text-xs">
-                        {movement.note}
-                      </p>
-                    ) : null}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </section>
+        <DesktopWithdrawalHistory key={historyRevision} date={selectedDate} initial={history} />
       </div>
     </section>
   );
@@ -286,7 +195,8 @@ export default async function InventoryPage({
     <>
       <MobileInventory
         supplies={catalog}
-        movements={movements}
+        initialHistory={history}
+        historyRevision={historyRevision}
         canTake={canTake}
         canSelectDate={canSelectDate}
         date={selectedDate}
