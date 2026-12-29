@@ -13,11 +13,51 @@ import {
 } from "@/lib/inventory/supply-units";
 import { getPostHogClient } from "@/lib/posthog-server";
 
-import { inventoryMovementDate } from "@/lib/inventory/movement-date";
+import { inventoryMovementDate, inventoryDateSelection } from "@/lib/inventory/movement-date";
 import {
   configureInventoryCafeteria,
+  configureSupplyCreationCafeteria,
   InventoryAccessError,
 } from "@/lib/inventory/cafeteria-context";
+
+import { parseWithdrawalCursor, readWithdrawalHistory } from "@/lib/inventory/withdrawal-history";
+import type { WithdrawalHistoryResult } from "./mobile-inventory-data";
+
+export async function getInventoryWithdrawalPage(
+  date: string,
+  cursor: string,
+): Promise<WithdrawalHistoryResult> {
+  const user = await requirePermission(PERMISSIONS.INVENTORY_VIEW, {
+    stations: ["CABITAAN"],
+  });
+  if (typeof date !== "string" || inventoryDateSelection(user.role, date).selectedDate !== date) {
+    return { ok: false, error: "Choose an available inventory date.", retryable: false };
+  }
+  const parsed = parseWithdrawalCursor(cursor, date);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: "Refresh the page to continue browsing withdrawals.",
+      retryable: false,
+    };
+  }
+  try {
+    const page = await prisma.$transaction(
+      async (tx) => {
+        const cafeteriaId = await configureSupplyCreationCafeteria(tx, user.id);
+        return readWithdrawalHistory(tx, cafeteriaId, date, parsed);
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+    return { ok: true, page };
+  } catch (error) {
+    if (error instanceof InventoryAccessError) {
+      return { ok: false, error: error.message, retryable: false };
+    }
+    console.error("Failed to load withdrawal history:", error);
+    return { ok: false, error: "Could not load more withdrawals.", retryable: true };
+  }
+}
 
 export type TakeSupplyResult =
   | {

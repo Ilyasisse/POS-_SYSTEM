@@ -10,9 +10,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import SupplyPhoto from "@/components/inventory/SupplyPhoto";
 import { cn } from "@/lib/utils";
 import type { TakeSupplyResult } from "./actions";
-import { isWithdrawable, type MobileMovement, type MobileSupply } from "./mobile-inventory-data";
+import {
+  isWithdrawable,
+  type MobileSupply,
+  type WithdrawalHistoryPage,
+} from "./mobile-inventory-data";
 import InventoryCardSkeletons from "./InventoryCardSkeletons";
 import MobileWithdrawal from "./MobileWithdrawal";
+import WithdrawalPagination from "./WithdrawalPagination";
 import styles from "./loading.module.css";
 
 const filters = [
@@ -30,7 +35,8 @@ const disabledText = "text-muted-foreground text-xs";
 
 export default function MobileInventory({
   supplies,
-  movements,
+  initialHistory,
+  historyRevision,
   canTake,
   canSelectDate,
   date,
@@ -38,7 +44,8 @@ export default function MobileInventory({
   takeSupply,
 }: {
   supplies: MobileSupply[];
-  movements: MobileMovement[];
+  initialHistory: WithdrawalHistoryPage;
+  historyRevision: string;
   canTake: boolean;
   canSelectDate: boolean;
   date: string;
@@ -235,7 +242,13 @@ export default function MobileInventory({
             )}
 
             {history ? (
-              <WithdrawalHistory movements={movements} onBack={back} loading={loadingHistory} />
+              <WithdrawalHistory
+                initial={initialHistory}
+                revision={historyRevision}
+                date={date}
+                onBack={back}
+                loading={loadingHistory}
+              />
             ) : changingDate ? (
               <>
                 <p role="status" className="sr-only">
@@ -263,11 +276,15 @@ export default function MobileInventory({
 }
 
 function WithdrawalHistory({
-  movements,
+  initial,
+  revision,
+  date,
   onBack,
   loading,
 }: {
-  movements: MobileMovement[];
+  initial: WithdrawalHistoryPage;
+  revision: string;
+  date: string;
   loading: boolean;
   onBack: () => void;
 }) {
@@ -293,40 +310,51 @@ function WithdrawalHistory({
             ))}
           </ul>
         </>
-      ) : movements.length ? (
-        <ul className="space-y-2" aria-label="Withdrawals on the selected date">
-          {movements.map((movement) => (
-            <li
-              key={movement.id}
-              className="border-border bg-card grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-2 rounded-xl border p-2"
-            >
-              <SupplyPhoto
-                supplyId={movement.supplyId}
-                imageKey={movement.imageKey}
-                className="rounded-lg"
-                loadingClassName={styles.wave}
-              />
-              <div className="min-w-0">
-                <div className="flex flex-wrap justify-between gap-x-2">
-                  <p className="text-sm font-semibold wrap-anywhere">{movement.name}</p>
-                  <p className="text-sm font-bold wrap-anywhere text-amber-900 dark:text-amber-300">
-                    {movement.quantityLabel}
-                  </p>
-                </div>
-                <time className="text-muted-foreground text-xs" dateTime={movement.occurredAt}>
-                  {movement.timeLabel}
-                </time>
-                {movement.note && (
-                  <p className="text-muted-foreground text-xs wrap-anywhere">{movement.note}</p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
       ) : (
-        <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-sm">
-          No supplies withdrawn on this date.
-        </p>
+        <WithdrawalPagination key={revision} date={date} initial={initial}>
+          {(movements) =>
+            movements.length ? (
+              <ul className="space-y-2" aria-label="Withdrawals on the selected date">
+                {movements.map((movement) => (
+                  <li
+                    key={movement.id}
+                    className="border-border bg-card grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-2 rounded-xl border p-2"
+                  >
+                    <SupplyPhoto
+                      supplyId={movement.supplyId}
+                      imageKey={movement.imageKey}
+                      className="rounded-lg"
+                      loadingClassName={styles.wave}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap justify-between gap-x-2">
+                        <p className="text-sm font-semibold wrap-anywhere">{movement.name}</p>
+                        <p className="text-sm font-bold wrap-anywhere text-amber-900 dark:text-amber-300">
+                          {movement.quantityLabel}
+                        </p>
+                      </div>
+                      <time
+                        className="text-muted-foreground text-xs"
+                        dateTime={movement.occurredAt}
+                      >
+                        {movement.timeLabel}
+                      </time>
+                      {movement.note && movement.note !== "Taken from inventory page" && (
+                        <p className="text-muted-foreground text-xs wrap-anywhere">
+                          {movement.note}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-sm">
+                No supplies withdrawn on this date.
+              </p>
+            )
+          }
+        </WithdrawalPagination>
       )}
       <div className="bg-background/95 sticky bottom-0 mt-auto pt-2 pb-[env(safe-area-inset-bottom)]">
         <Button className={cn(goldButton, "w-full")} onClick={onBack}>

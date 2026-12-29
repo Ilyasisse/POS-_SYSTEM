@@ -15,6 +15,7 @@ function load(path, dependencies = {}) {
   vm.runInNewContext(js, {
     exports,
     Date,
+    Buffer,
     Error,
     process,
     console: { error() {} },
@@ -32,10 +33,15 @@ const units = load("src/lib/inventory/supply-units.ts", {
   "@prisma/client": client,
   "./inventory-domain": domain,
 });
+const purchases = load("src/lib/supplies/supply-purchases.ts", { "@prisma/client": client });
 const dates = load("src/lib/inventory/movement-date.ts", {
-  "@/lib/supplies/supply-purchases": load("src/lib/supplies/supply-purchases.ts", {
-    "@prisma/client": client,
-  }),
+  "@/lib/supplies/supply-purchases": purchases,
+});
+const history = load("src/lib/inventory/withdrawal-history.ts", {
+  "@prisma/client": client,
+  "@/lib/supplies/supply-purchases": purchases,
+  "./movement-date": dates,
+  "./supply-units": units,
 });
 const context = load("src/lib/inventory/cafeteria-context.ts");
 const migration = readFileSync(
@@ -60,6 +66,8 @@ async function fixture({
   failEmail = false,
   actorId = "staff",
   actorRole = "ADMIN",
+  stations = ["CABITAAN"],
+  withHistory = false,
 } = {}) {
   const db = new PGlite();
   await db.exec(`
@@ -93,6 +101,14 @@ async function fixture({
   `);
   await db.exec(migration);
   await db.exec(migration); // Backfill must be safe to rerun.
+  if (withHistory) {
+    await db.exec(
+      readFileSync(
+        "prisma/migrations/20261220090000_add_inventory_supply_photo/migration.sql",
+        "utf8",
+      ),
+    );
+  }
   let seq = 0;
   function adapter(conn) {
     const insert =
@@ -149,13 +165,14 @@ async function fixture({
       return { count: result.rows.length };
     };
     return {
-      $queryRaw: async (strings, ...params) =>
-        (
-          await conn.query(
-            strings.reduce((sql, part, i) => sql + (i ? `$${i}` : "") + part, ""),
-            params.map(value),
-          )
-        ).rows,
+      $queryRaw: async (strings, ...params) => {
+        const query = Prisma.sql(strings, ...params);
+        const { rows } = await conn.query(query.text, query.values.map(value));
+        for (const row of rows) {
+          if (row.delta != null) row.delta = new Prisma.Decimal(row.delta);
+        }
+        return rows;
+      },
       inventorySupply: {
         create: insert("InventorySupply"),
         findUnique: find,
@@ -204,9 +221,13 @@ async function fixture({
     },
     "@/lib/auth/permissions": permissions,
     "@/lib/auth/require-permission": {
-      requirePermission: async (permission) => {
+      requirePermission: async (permission, scope) => {
         const user = { id: actorId, role: actorRole };
-        if (!permissions.hasPermission(user, permission)) throw new Error("Unauthorized");
+        if (
+          !permissions.hasPermission(user, permission) ||
+          (scope?.stations && !scope.stations.some((station) => stations.includes(station)))
+        )
+          throw new Error("Unauthorized");
         return user;
       },
     },
@@ -220,6 +241,7 @@ async function fixture({
     "@/lib/inventory/supply-units": units,
     "@/lib/inventory/inventory-domain": domain,
     "@/lib/inventory/movement-date": dates,
+    "@/lib/inventory/withdrawal-history": history,
     "@/lib/inventory/cafeteria-context": omitContext
       ? {
           ...context,
@@ -232,6 +254,11 @@ async function fixture({
   return {
     db,
     refreshedPaths,
+    firstHistoryPage: (date) =>
+      prisma.$transaction(async (tx) => {
+        const cafeteriaId = await context.configureSupplyCreationCafeteria(tx, actorId);
+        return history.readWithdrawalHistory(tx, cafeteriaId, date);
+      }),
     setActor(id, role = "ADMIN") {
       actorId = id;
       actorRole = role;
@@ -437,10 +464,7 @@ test("Cabitaan withdrawals and restocks record the current time in both historie
     assert.equal(rows.length, 4);
     for (const row of rows) {
       const timestamp = new Date(row.date).getTime();
-      assert.ok(
-        timestamp >= before && timestamp <= after,
-        `Unexpected movement time: ${row.date}`,
-      );
+      assert.ok(timestamp >= before && timestamp <= after, `Unexpected movement time: ${row.date}`);
     }
   } finally {
     await f.db.close();
@@ -801,4 +825,146 @@ test("per-supply quick amounts are exact, admin-only and independent of stock", 
   } finally {
     await f.db.close();
   }
+});
+
+const historyDate = "2026-11-18";
+
+async function seedWithdrawals(db, count, date = historyDate) {
+  await db.query(
+    `INSERT INTO "InventoryMovement"
+       (id, "supplyId", "itemName", "itemType", delta, reason, "occurredAt", "createdAt", "cafeteriaId")
+     SELECT 'withdrawal-' || lpad(n::text, 2, '0'), 'flour', 'Flour (kg)', 'Supply', -1000,
+            'TAKEN', $2::date + interval '9 hours', $2::date + interval '10 hours', 'cafe-a'
+     FROM generate_series(1, $1::integer) n`,
+    [count, date],
+  );
+}
+
+test("withdrawal history pages are bounded, complete and ordered by ID when timestamps tie", async (t) => {
+  const f = await fixture({ withHistory: true });
+  t.after(() => f.db.close());
+  for (const total of [0, 1, 11, 12, 13, 24, 25, 35]) {
+    await t.test(`${total} matching records`, async () => {
+      await f.db.exec(`DELETE FROM "InventoryMovement" WHERE id LIKE 'withdrawal-%'`);
+      await seedWithdrawals(f.db, total);
+      f.setActor("staff", total === 35 ? "MANAGER" : "ADMIN");
+      let page = await f.firstHistoryPage(historyDate);
+      const seen = [];
+      do {
+        assert.equal(page.totalCount, total);
+        assert.equal(page.movements.length, Math.min(12, total - seen.length));
+        seen.push(...page.movements.map(({ id }) => id));
+        assert.equal(page.hasMore, seen.length < total);
+        if (!page.hasMore) {
+          assert.equal(page.nextCursor, null);
+          break;
+        }
+        assert.ok(page.nextCursor);
+        const result = await f.getInventoryWithdrawalPage(historyDate, page.nextCursor);
+        assert.equal(result.ok, true, result.error);
+        page = result.page;
+      } while (seen.length < total);
+      assert.deepEqual(
+        seen,
+        Array.from(
+          { length: total },
+          (_, index) => "withdrawal-" + String(total - index).padStart(2, "0"),
+        ),
+      );
+    });
+  }
+});
+
+test("withdrawal pages honor cafeteria ownership, date boundaries and movement filters", async (t) => {
+  const f = await fixture({ withHistory: true });
+  t.after(() => f.db.close());
+  await seedWithdrawals(f.db, 13);
+  await f.db.exec(`
+    INSERT INTO "InventoryMovement"
+      (id, "supplyId", "itemName", "itemType", delta, reason, "occurredAt", "cafeteriaId")
+    VALUES
+      ('midnight', NULL, 'Legacy flour', 'Supply', -1, 'TAKEN', '2026-11-17 21:00:00', 'cafe-a'),
+      ('before', NULL, 'Flour', 'Supply', -1, 'TAKEN', '2026-11-17 20:59:59.999', 'cafe-a'),
+      ('next', NULL, 'Flour', 'Supply', -1, 'TAKEN', '2026-11-18 21:00:00', 'cafe-a'),
+      ('other-linked', 'other', 'Flour', 'Supply', -1, 'TAKEN', '2026-11-18 09:00', 'cafe-a'),
+      ('other-unlinked', NULL, 'Flour', 'Supply', -1, 'TAKEN', '2026-11-18 09:00', 'cafe-b'),
+      ('restock', 'flour', 'Flour', 'Supply', -1, 'RESTOCK', '2026-11-18 09:00', 'cafe-a'),
+      ('positive', 'flour', 'Flour', 'Supply', 1, 'TAKEN', '2026-11-18 09:00', 'cafe-a'),
+      ('product', NULL, 'Flour', 'Product', -1, 'TAKEN', '2026-11-18 09:00', 'cafe-a');
+  `);
+  const first = await f.firstHistoryPage(historyDate);
+  assert.equal(first.totalCount, 14);
+  const result = await f.getInventoryWithdrawalPage(historyDate, first.nextCursor);
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(
+    Array.from(result.page.movements, ({ id }) => id),
+    ["withdrawal-01", "midnight"],
+  );
+  assert.equal(result.page.totalCount, 14);
+  assert.equal(result.page.hasMore, false);
+
+  f.setActor("other-staff");
+  const other = await f.getInventoryWithdrawalPage(historyDate, first.nextCursor);
+  assert.equal(other.ok, true, other.error);
+  assert.equal(other.page.totalCount, 2);
+  assert.ok(Array.from(other.page.movements).every(({ id }) => id.startsWith("other-")));
+});
+
+test("direct history action validates permission, station, date and cursor", async (t) => {
+  const stations = ["CABITAAN"];
+  const f = await fixture({ stations, withHistory: true });
+  t.after(() => f.db.close());
+  await seedWithdrawals(f.db, 13);
+  const { nextCursor } = await f.firstHistoryPage(historyDate);
+  for (const cursor of ["", "invalid", "a".repeat(4097), null, 12]) {
+    const result = await f.getInventoryWithdrawalPage(historyDate, cursor);
+    assert.equal(result.ok, false);
+    assert.equal(result.retryable, false);
+  }
+  const malformedTuple = Buffer.from(
+    JSON.stringify([historyDate, "invalid", "invalid", "id"]),
+  ).toString("base64url");
+  assert.equal((await f.getInventoryWithdrawalPage(historyDate, malformedTuple)).ok, false);
+  assert.equal((await f.getInventoryWithdrawalPage("2026-11-17", nextCursor)).ok, false);
+  assert.equal((await f.getInventoryWithdrawalPage("2026-02-30", nextCursor)).ok, false);
+
+  f.setActor("staff", "Cabitaan");
+  assert.equal((await f.getInventoryWithdrawalPage(historyDate, nextCursor)).ok, false);
+
+  const today = purchases.getTodaySupplyDateKey();
+  await f.db.exec(`DELETE FROM "InventoryMovement" WHERE id LIKE 'withdrawal-%'`);
+  await seedWithdrawals(f.db, 13, today);
+  const todayPage = await f.firstHistoryPage(today);
+  assert.equal((await f.getInventoryWithdrawalPage(today, todayPage.nextCursor)).ok, true);
+
+  f.setActor("missing", "ADMIN");
+  assert.equal((await f.getInventoryWithdrawalPage(today, todayPage.nextCursor)).ok, false);
+  f.setActor("staff", "COOK");
+  await assert.rejects(f.getInventoryWithdrawalPage(today, todayPage.nextCursor), /Unauthorized/);
+  f.setActor("staff", "ADMIN");
+  stations.length = 0;
+  await assert.rejects(f.getInventoryWithdrawalPage(today, todayPage.nextCursor), /Unauthorized/);
+});
+
+test("a new withdrawal updates the total without moving the next page boundary", async (t) => {
+  const f = await fixture({ withHistory: true });
+  t.after(() => f.db.close());
+  await seedWithdrawals(f.db, 13);
+  const first = await f.firstHistoryPage(historyDate);
+  const movementId = "00000000-0000-4000-8000-000000000035";
+  const withdrawal = await f.takeSupplyInventory(form({ movementDate: historyDate, movementId }));
+  assert.equal(withdrawal.ok, true, withdrawal.error);
+
+  const next = await f.getInventoryWithdrawalPage(historyDate, first.nextCursor);
+  assert.equal(next.ok, true, next.error);
+  assert.equal(next.page.totalCount, 14);
+  assert.deepEqual(
+    Array.from(next.page.movements, ({ id }) => id),
+    ["withdrawal-01"],
+  );
+
+  const refreshed = await f.firstHistoryPage(historyDate);
+  assert.equal(refreshed.totalCount, 14);
+  assert.equal(refreshed.movements.length, 12);
+  assert.equal(refreshed.movements[0].id, movementId);
 });
