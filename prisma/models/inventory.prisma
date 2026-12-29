@@ -1,28 +1,51 @@
+/// Represents a supply used in cafeteria operations, including ingredients,
+/// packaging and cleaning supplies.
 model InventorySupply {
+  // Identity and display
   id                          String                    @id @default(cuid())
   name                        String
   imageKey                    String?
+  isActive                    Boolean                   @default(true)
+
+  // Unit configuration and quantity reliability.
+  // unit is the display/recorded unit; canonicalUnit is used for calculations.
   unit                        String                    @default("unit")
-  withdrawalPresetQuantities  Decimal[]                 @default([]) @db.Decimal(18, 6)
-  stockQty                    Decimal                   @default(0) @db.Decimal(18, 6)
-  lowStockThreshold           Decimal                   @default(5) @db.Decimal(18, 6)
   canonicalUnit               CanonicalUnit?
   quantityCoverage            InventoryDataCoverage     @default(LEGACY_INCOMPLETE)
+
+  // Current stock and low-stock alert configuration.
+  // Quantities use the canonical unit once mapped.
+  stockQty                    Decimal                   @default(0) @db.Decimal(18, 6)
+  lowStockThreshold           Decimal                   @default(5) @db.Decimal(18, 6)
+  inventoryAlertStatus        InventoryAlertStatus      @default(OK)
+
+  // Custom quick-withdrawal quantities for inventory staff.
+  withdrawalPresetQuantities  Decimal[]                 @default([]) @db.Decimal(18, 6)
+
+  // Standard costing and last cost-change information.
+  // Null cost means the cost is unknown, not zero.
   standardUnitCost            Decimal?                  @db.Decimal(14, 6)
   standardCostUpdatedAt       DateTime?
   standardCostUpdatedByUserId String?
-  inventoryAlertStatus        InventoryAlertStatus      @default(OK)
-  isActive                    Boolean                   @default(true)
+
+  // Record lifecycle
   createdAt                   DateTime                  @default(now())
   updatedAt                   DateTime                  @updatedAt
+
+  // Relationships: inventory movement, stock ledger and physical counts
   movements                   InventoryMovement[]
-  supplierCatalogItems        SupplierCatalogItem[]
-  standardCostUpdatedBy       Staff?                    @relation("SupplyStandardCostChangedBy", fields: [standardCostUpdatedByUserId], references: [id], onDelete: SetNull)
-  purchaseUnitConversions     InventoryUnitConversion[]
-  recipeIngredients           RecipeIngredient[]
   stockEvents                 StockEvent[]
   inventoryCountLines         InventoryCountLine[]
 
+  // Relationships: suppliers and purchasing units
+  supplierCatalogItems        SupplierCatalogItem[]
+  purchaseUnitConversions     InventoryUnitConversion[]
+
+  // Relationships: recipe consumption and costing
+  recipeIngredients           RecipeIngredient[]
+  standardCostUpdatedBy       Staff?                    @relation("SupplyStandardCostChangedBy", fields: [standardCostUpdatedByUserId], references: [id], onDelete: SetNull)
+
+  // Constraints and query indexes
   @@unique([name, unit])
   @@index([isActive, inventoryAlertStatus])
   @@index([standardCostUpdatedByUserId])
@@ -32,103 +55,168 @@ model InventorySupply {
 /// Product stock still lives on Product, but product changes are no longer written here
 /// because the Supabase "InventoryMovement"."productId" column was intentionally removed.
 model InventoryMovement {
+  // Identity and historical item snapshot.
+  // The item label is retained even if the supply reference is cleared.
   id                       String                @id @default(cuid())
   supplyId                 String?
   itemName                 String
   itemType                 String
+
+  // Quantity change and stock balance before/after the movement.
   delta                    Decimal               @db.Decimal(18, 6)
   quantityBefore           Decimal               @db.Decimal(18, 6)
   quantityAfter            Decimal               @db.Decimal(18, 6)
+
+  // Historical unit, data completeness and cost at the time of movement.
   canonicalUnit            CanonicalUnit?
   dataCoverage             InventoryDataCoverage @default(LEGACY_INCOMPLETE)
   standardUnitCostSnapshot Decimal?              @db.Decimal(14, 6)
+
+  // Business reason and optional staff note
   reason                   String
   note                     String?
+
+  // Movement time versus record creation time.
+  // occurredAt may differ from createdAt for a backdated movement.
   occurredAt               DateTime              @default(now())
   createdAt                DateTime              @default(now())
+
+  // Relationship: the supply reference may be cleared without deleting history.
   supply                   InventorySupply?      @relation(fields: [supplyId], references: [id], onDelete: SetNull)
 
+  // Constraints and query indexes
   @@index([supplyId, occurredAt])
   @@index([occurredAt])
   @@index([supplyId, createdAt])
   @@index([createdAt])
 }
 
+/// Defines how a purchasing unit converts to a supply's canonical unit.
 model InventoryUnitConversion {
+  // Identity and target supply
   id                String          @id @default(cuid())
   supplyId          String
+
+  // Conversion configuration.
+  // For example, one 5 kg bag of rice equals 5000 canonical grams.
   purchaseUnit      String
   canonicalQuantity Decimal         @db.Decimal(18, 6)
   isActive          Boolean         @default(true)
+
+  // Record lifecycle
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
+
+  // Relationship: supply that owns the conversion
   supply            InventorySupply @relation(fields: [supplyId], references: [id], onDelete: Cascade)
 
+  // Constraints and query indexes
   @@unique([supplyId, purchaseUnit])
   @@index([supplyId, isActive])
 }
 
+/// Versioned recipe for a menu product, with an effective period and cost snapshot.
 model RecipeVersion {
+  // Identity and product-specific version number
   id              String                @id @default(cuid())
   productId       String
   version         Int
+
+  // Effective period: start inclusive, end exclusive; null end means open-ended.
   effectiveFrom   DateTime
   effectiveTo     DateTime?
+  isActive        Boolean               @default(true)
+
+  // Recipe yield and standard cost per unit of output.
+  // Cost coverage indicates whether the ingredient costs were complete.
   yieldQuantity   Decimal               @default(1) @db.Decimal(18, 6)
   standardCost    Decimal?              @db.Decimal(14, 6)
   costCoverage    InventoryDataCoverage @default(MISSING_COST)
-  isActive        Boolean               @default(true)
+
+  // Creation audit
   createdByUserId String
   createdAt       DateTime              @default(now())
+
+  // Relationships: product, recipe author, ingredients and historical orders
   product         Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
   createdBy       Staff                 @relation("RecipeVersionCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   ingredients     RecipeIngredient[]
   orderItems      OrderItem[]
 
+  // Constraints and query indexes
   @@unique([productId, version])
   @@index([productId, effectiveFrom, effectiveTo])
 }
 
+/// Links an inventory supply to a specific recipe version.
 model RecipeIngredient {
+  // Identity and recipe/supply references
   id                       String          @id @default(cuid())
   recipeVersionId          String
   supplyId                 String
+
+  // Quantity required for the recipe yield, in the supply's canonical unit.
+  // The cost snapshot preserves the unit cost used when the recipe was created.
   quantity                 Decimal         @db.Decimal(18, 6)
   standardUnitCostSnapshot Decimal?        @db.Decimal(14, 6)
+
+  // Record creation
   createdAt                DateTime        @default(now())
+
+  // Relationships: recipe version and ingredient supply
   recipeVersion            RecipeVersion   @relation(fields: [recipeVersionId], references: [id], onDelete: Cascade)
   supply                   InventorySupply @relation(fields: [supplyId], references: [id], onDelete: Restrict)
 
+  // Constraints and query indexes
   @@unique([recipeVersionId, supplyId])
   @@index([supplyId])
 }
 
+/// Detailed stock transaction ledger for products and supplies.
 model StockEvent {
-  actorCustomerId          String?
-  actorCustomer            Customer?             @relation("StockEventActorCustomer", fields: [actorCustomerId], references: [id], onDelete: SetNull)
+  // Identity and inventory target.
+  // The event identifies a product or a supply.
   id                       String                @id @default(cuid())
   productId                String?
   supplyId                 String?
   type                     StockEventType
+
+  // Signed quantity change and stock balance before/after the event.
+  // All quantities are recorded in the canonical unit.
   quantityDelta            Decimal               @db.Decimal(18, 6)
   quantityBefore           Decimal               @db.Decimal(18, 6)
   quantityAfter            Decimal               @db.Decimal(18, 6)
   canonicalUnit            CanonicalUnit
+
+  // Historical standard cost and data completeness
   standardUnitCostSnapshot Decimal?              @db.Decimal(14, 6)
   dataCoverage             InventoryDataCoverage @default(COMPLETE)
+
+  // Business reason and transaction source (for example, an order or invoice).
   reason                   String
-  actorUserId              String?
-  approvedByUserId         String?
   sourceType               String?
   sourceId                 String?
+
+  // Actor and approval references
+  actorUserId              String?
+  actorCustomerId          String?
+  approvedByUserId         String?
+
+  // Event time versus record creation time
   occurredAt               DateTime              @default(now())
   createdAt                DateTime              @default(now())
+
+  // Relationships: inventory target and linked physical count line
   product                  Product?              @relation(fields: [productId], references: [id], onDelete: Restrict)
   supply                   InventorySupply?      @relation(fields: [supplyId], references: [id], onDelete: Restrict)
-  actor                    Staff?                @relation("StockEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
-  approvedBy               Staff?                @relation("StockEventApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
   inventoryCountLine       InventoryCountLine?
 
+  // Relationships: staff/customer actor and approving staff
+  actor                    Staff?                @relation("StockEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorCustomer            Customer?             @relation("StockEventActorCustomer", fields: [actorCustomerId], references: [id], onDelete: SetNull)
+  approvedBy               Staff?                @relation("StockEventApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  // Constraints and query indexes
   @@index([actorCustomerId])
   @@index([productId, occurredAt])
   @@index([supplyId, occurredAt])
@@ -136,45 +224,71 @@ model StockEvent {
   @@index([sourceType, sourceId])
 }
 
+/// Groups physical inventory counts into a session with submission and approval.
 model InventoryCountSession {
+  // Identity and counting business date
   id                String               @id @default(cuid())
   businessDate      DateTime             @db.Date
+
+  // Workflow status and reason for the count
   status            InventoryCountStatus @default(DRAFT)
   reason            String?
+
+  // Staff responsible for creation, submission and approval
   createdByUserId   String
   submittedByUserId String?
   approvedByUserId  String?
+
+  // Workflow timestamps and record lifecycle
   submittedAt       DateTime?
   approvedAt        DateTime?
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
+
+  // Relationships: count participants and individual counted items
   createdBy         Staff                @relation("InventoryCountCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
   submittedBy       Staff?               @relation("InventoryCountSubmittedBy", fields: [submittedByUserId], references: [id], onDelete: SetNull)
   approvedBy        Staff?               @relation("InventoryCountApprovedBy", fields: [approvedByUserId], references: [id], onDelete: SetNull)
   lines             InventoryCountLine[]
 
+  // Constraints and query indexes
   @@index([businessDate, status])
 }
 
+/// Compares one item's expected stock with its physical count within a session.
 model InventoryCountLine {
+  // Identity, parent count session and inventory target
   id                       String                @id @default(cuid())
   sessionId                String
   productId                String?
   supplyId                 String?
+
+  // Expected versus physically counted stock in the canonical unit.
+  // Variance is physical quantity minus expected quantity.
   canonicalUnit            CanonicalUnit
   expectedQuantity         Decimal               @db.Decimal(18, 6)
   physicalQuantity         Decimal               @db.Decimal(18, 6)
   varianceQuantity         Decimal               @db.Decimal(18, 6)
+
+  // Cost and data completeness captured for the count
   standardUnitCostSnapshot Decimal?              @db.Decimal(14, 6)
   dataCoverage             InventoryDataCoverage @default(COMPLETE)
+
+  // Stock reconciliation link.
+  // An approved nonzero variance can be linked to its stock adjustment event.
   stockEventId             String?               @unique
+
+  // Record lifecycle
   createdAt                DateTime              @default(now())
   updatedAt                DateTime              @updatedAt
+
+  // Relationships: count session, counted item and applied adjustment
   session                  InventoryCountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   product                  Product?              @relation(fields: [productId], references: [id], onDelete: Restrict)
   supply                   InventorySupply?      @relation(fields: [supplyId], references: [id], onDelete: Restrict)
   stockEvent               StockEvent?           @relation(fields: [stockEventId], references: [id], onDelete: Restrict)
 
+  // Constraints and query indexes
   @@unique([sessionId, productId])
   @@unique([sessionId, supplyId])
   @@index([sessionId])
@@ -182,32 +296,44 @@ model InventoryCountLine {
   @@index([supplyId])
 }
 
+/// Standardized units used for inventory quantities and conversions.
 enum CanonicalUnit {
+  // Weight, volume and counted items
   GRAM
   MILLILITRE
   PIECE
 }
 
+/// Indicates whether quantity mapping or costing data is complete.
 enum InventoryDataCoverage {
   COMPLETE
+  // Historical data lacks a complete unit/quantity mapping.
   LEGACY_INCOMPLETE
+  // Required standard cost information is unavailable.
   MISSING_COST
 }
 
+/// Classifies why a stock transaction occurred.
 enum StockEventType {
+  // Incoming stock and normal consumption
   RECEIPT
   SALE_USAGE
   RECIPE_USAGE
   MANUAL_USAGE
+
+  // Losses and non-sale consumption
   WASTE
   SPOILAGE
   DAMAGE
   STAFF_CONSUMPTION
   COMPLIMENTARY_USAGE
+
+  // Physical count reconciliation and other corrections
   COUNT_VARIANCE
   ADJUSTMENT
 }
 
+/// Lifecycle states for a physical inventory count session.
 enum InventoryCountStatus {
   DRAFT
   SUBMITTED
@@ -215,6 +341,7 @@ enum InventoryCountStatus {
   REJECTED
 }
 
+/// Stock availability status used for inventory alerts.
 enum InventoryAlertStatus {
   OK
   LOW
