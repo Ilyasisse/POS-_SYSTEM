@@ -109,6 +109,7 @@ export function convertLegacyQuantity(quantity: DecimalInput, unit: string) {
   };
 }
 
+// Converts purchased units into the quantity tracked in inventory.
 export function convertPurchaseQuantity(
   purchasedQuantity: DecimalInput,
   canonicalQuantityPerPurchaseUnit: DecimalInput,
