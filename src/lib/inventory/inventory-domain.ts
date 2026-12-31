@@ -100,6 +100,7 @@ export function classifyLegacyUnit(unit: string): LegacyUnitConversion {
   };
 }
 
+// Please review for removal. This helper appears to be used only in tests and converts legacy measurement units.
 export function convertLegacyQuantity(quantity: DecimalInput, unit: string) {
   const conversion = classifyLegacyUnit(unit);
   return {
