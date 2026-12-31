@@ -33,6 +33,7 @@ export function validateDecimal(
   return decimal;
 }
 
+// Converts canonical inventory units into human-readable display labels.
 export function canonicalUnitLabel(unit: CanonicalUnit | null) {
   if (unit === "GRAM") return "g";
   if (unit === "MILLILITRE") return "ml";
