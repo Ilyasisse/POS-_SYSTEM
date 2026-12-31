@@ -47,6 +47,7 @@ export type LegacyUnitConversion = {
   coverage: InventoryDataCoverage;
 };
 
+// Maps legacy inventory units to canonical units, conversion factors, and coverage status.
 export function classifyLegacyUnit(unit: string): LegacyUnitConversion {
   const normalized = unit.trim().toLowerCase();
   if (["g", "gm", "gram", "grams"].includes(normalized)) {
