@@ -6,9 +6,9 @@ import {
   calculateCountVariance,
   calculateRecipeStandardCost,
   convertPurchaseQuantity,
-  decimalCost,
-  positiveDecimalQuantity,
+  COST_SCALE,
   selectEffectiveRecipe,
+  validateDecimal,
 } from "@/lib/inventory/inventory-domain";
 
 type StockTarget =
@@ -158,7 +158,7 @@ export async function deductSaleInventory(
 ) {
   const quantityByProduct = new Map<string, Prisma.Decimal>();
   for (const line of lines) {
-    const qty = positiveDecimalQuantity(line.qty, "Sold quantity");
+    const qty = validateDecimal(line.qty, { field: "Sold quantity", allowZero: false });
     quantityByProduct.set(
       line.productId,
       (quantityByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(qty),
@@ -314,7 +314,7 @@ export async function updateProductStandardCost(input: {
     const cost =
       input.cost == null
         ? null
-        : decimalCost(input.cost, "Product standard cost");
+        : validateDecimal(input.cost, { field: "Product standard cost", scale: COST_SCALE });
     const product = await tx.product.update({
       where: { id: input.productId },
       data: {
@@ -352,7 +352,7 @@ export async function updateSupplyStandardCost(input: {
     const cost =
       input.cost == null
         ? null
-        : decimalCost(input.cost, "Supply standard cost");
+        : validateDecimal(input.cost, { field: "Supply standard cost", scale: COST_SCALE });
     const supply = await tx.inventorySupply.update({
       where: { id: input.supplyId },
       data: {
@@ -414,20 +414,20 @@ export async function createRecipeVersion(input: {
         version: (latest._max.version ?? 0) + 1,
         effectiveFrom: input.effectiveFrom,
         effectiveTo: input.effectiveTo ?? null,
-        yieldQuantity: positiveDecimalQuantity(
-          input.yieldQuantity,
-          "Recipe yield",
-        ),
+        yieldQuantity: validateDecimal(input.yieldQuantity, {
+          field: "Recipe yield",
+          allowZero: false,
+        }),
         standardCost: cost.unitCost,
         costCoverage: cost.coverage,
         createdByUserId: input.createdByUserId,
         ingredients: {
           create: input.ingredients.map((ingredient) => ({
             supplyId: ingredient.supplyId,
-            quantity: positiveDecimalQuantity(
-              ingredient.quantity,
-              "Ingredient quantity",
-            ),
+            quantity: validateDecimal(ingredient.quantity, {
+              field: "Ingredient quantity",
+              allowZero: false,
+            }),
             standardUnitCostSnapshot: costs.get(ingredient.supplyId) ?? null,
           })),
         },

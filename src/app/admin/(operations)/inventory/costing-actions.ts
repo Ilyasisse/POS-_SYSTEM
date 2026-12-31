@@ -7,8 +7,7 @@ import { requirePermission } from "@/lib/auth/require-permission";
 import { prisma } from "@/lib/prisma";
 import {
   calculateCountVariance,
-  decimalQuantity,
-  positiveDecimalQuantity,
+  validateDecimal,
 } from "@/lib/inventory/inventory-domain";
 import {
   approveInventoryCount,
@@ -65,10 +64,10 @@ async function savePurchaseUnitConversionAction(formData: FormData) {
     .min(1)
     .max(80)
     .parse(formData.get("purchaseUnit"));
-  const canonicalQuantity = positiveDecimalQuantity(
-    String(formData.get("canonicalQuantity") ?? ""),
-    "Canonical quantity",
-  );
+  const canonicalQuantity = validateDecimal(String(formData.get("canonicalQuantity") ?? ""), {
+    field: "Canonical quantity",
+    allowZero: false,
+  });
   await prisma.inventoryUnitConversion.upsert({
     where: { supplyId_purchaseUnit: { supplyId, purchaseUnit } },
     create: { supplyId, purchaseUnit, canonicalQuantity },
@@ -83,10 +82,10 @@ async function mapLegacySupplyUnitAction(formData: FormData) {
   const canonicalUnit = z
     .enum(["GRAM", "MILLILITRE", "PIECE"])
     .parse(formData.get("canonicalUnit"));
-  const factor = positiveDecimalQuantity(
-    String(formData.get("factor") ?? ""),
-    "Mapping factor",
-  );
+  const factor = validateDecimal(String(formData.get("factor") ?? ""), {
+    field: "Mapping factor",
+    allowZero: false,
+  });
   const reason = z
     .string()
     .trim()
@@ -221,10 +220,9 @@ async function createInventoryCountAction(formData: FormData) {
               throw new Error(
                 "Count target is missing or has incomplete unit mapping.",
               );
-            const physical = decimalQuantity(
-              line.physicalQuantity,
-              "Physical quantity",
-            );
+            const physical = validateDecimal(line.physicalQuantity, {
+              field: "Physical quantity",
+            });
             const expected = item.stockQty;
             const cost = "cost" in item ? item.cost : item.standardUnitCost;
             return {

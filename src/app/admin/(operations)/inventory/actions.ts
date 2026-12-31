@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/require-permission";
-import { decimalQuantity } from "@/lib/inventory/inventory-domain";
+import { validateDecimal } from "@/lib/inventory/inventory-domain";
 import {
   classifySupplyUnit,
   supplyInputQuantity,
@@ -35,7 +35,7 @@ function getString(formData: FormData, key: string) {
 
 // Reads a quantity field as a Decimal; fractional canonical quantities are valid.
 function getQuantity(formData: FormData, key: string) {
-  return decimalQuantity(String(formData.get(key) ?? "0"), key);
+  return validateDecimal(String(formData.get(key) ?? "0"), { field: key });
 }
 
 // Ensures only admins and managers can change inventory.
