@@ -27,6 +27,7 @@ export function decimalQuantity(value: DecimalInput, field = "Quantity") {
   return quantity;
 }
 
+// Ensures the quantity is a valid decimal strictly greater than zero.
 export function positiveDecimalQuantity(
   value: DecimalInput,
   field = "Quantity",
