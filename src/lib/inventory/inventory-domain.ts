@@ -10,6 +10,7 @@ const COST_SCALE = 6;
 
 export type DecimalInput = Prisma.Decimal | string | number;
 
+// Validates and standardizes quantities as non-negative decimals rounded to six decimal places.
 export function decimalQuantity(value: DecimalInput, field = "Quantity") {
   let quantity: Prisma.Decimal;
   try {
