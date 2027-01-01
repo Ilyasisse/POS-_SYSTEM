@@ -1,7 +1,7 @@
 import { InventoryAlertStatus, Prisma } from "@prisma/client";
 import { Resend } from "resend";
 import { prisma } from "@/lib/prisma";
-import { decimalQuantity } from "@/lib/inventory/inventory-domain";
+import { validateDecimal } from "@/lib/inventory/inventory-domain";
 import {
   appendStockEvent,
   deductSaleInventory,
@@ -51,7 +51,7 @@ type DailySupplyDigestItem = {
  * @returns A safe whole-number quantity.
  */
 function toValidQuantity(value: number | Prisma.Decimal) {
-  return Number(decimalQuantity(value));
+  return Number(validateDecimal(value));
 }
 
 /**
@@ -502,8 +502,8 @@ export async function setProductInventoryLevel(
     throw new Error("Product not found.");
   }
 
-  const quantityBeforeDecimal = decimalQuantity(product.stockQty);
-  const quantityAfterDecimal = decimalQuantity(nextStockQty);
+  const quantityBeforeDecimal = validateDecimal(product.stockQty);
+  const quantityAfterDecimal = validateDecimal(nextStockQty);
   const quantityAfter = Number(quantityAfterDecimal);
   const deltaDecimal = quantityAfterDecimal.sub(quantityBeforeDecimal);
   const delta = Number(deltaDecimal);
@@ -577,11 +577,11 @@ export async function setSupplyInventoryLevel(
     throw new Error("Supply not found.");
   }
 
-  const quantityBeforeDecimal = decimalQuantity(supply.stockQty);
-  const quantityAfterDecimal = decimalQuantity(nextStockQty);
+  const quantityBeforeDecimal = validateDecimal(supply.stockQty);
+  const quantityAfterDecimal = validateDecimal(nextStockQty);
   const deltaDecimal = quantityAfterDecimal.sub(quantityBeforeDecimal);
   const delta = Number(deltaDecimal);
-  const lowStockThreshold = decimalQuantity(nextLowStockThreshold);
+  const lowStockThreshold = validateDecimal(nextLowStockThreshold);
   const { status, alert } = buildInventoryAlert(
     supply,
     supply.name,

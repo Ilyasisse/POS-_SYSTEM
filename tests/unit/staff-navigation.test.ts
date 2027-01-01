@@ -23,33 +23,23 @@ test("admin navigation is grouped in the intended order", () => {
 
   assert.deepEqual(
     nodes.map((node) => (node.type === "link" ? node.item.key : node.key)),
-    [
-      "dashboard",
-      "catalog",
-      "admin-operations",
-      "suppliers",
-      "reports",
-      "administration",
-    ],
+    ["dashboard", "catalog", "admin-operations", "reports", "administration"],
   );
 });
 
-test("supplier routes stay together and include invoices and bills", () => {
+test("frozen supplier routes are hidden from admin navigation", () => {
   const items = getVisibleStaffNavigationItems(user("ADMIN"), "admin");
-  const suppliers = getStaffNavigationNodesFromItems(items).find(
-    (node) => node.type === "group" && node.key === "suppliers",
+  assert.equal(
+    items.some(
+      (item) => item.href.startsWith("/admin/supplier") || item.href.includes("supplier-bills"),
+    ),
+    false,
   );
-
-  assert.ok(suppliers && suppliers.type === "group");
-  assert.deepEqual(
-    suppliers.items.map((item) => item.key),
-    [
-      "suppliers",
-      "supplier-purchase-orders",
-      "supplier-order-schedules",
-      "supplier-invoices",
-      "supplier-bills",
-    ],
+  assert.equal(
+    getStaffNavigationNodesFromItems(items).some(
+      (node) => node.type === "group" && node.key === "suppliers",
+    ),
+    false,
   );
 });
 
@@ -97,41 +87,26 @@ test("nested pages activate their parent navigation item", () => {
   const items = getVisibleStaffNavigationItems(user("ADMIN"), "admin");
   const nodes = getStaffNavigationNodesFromItems(items);
   const dashboard = items.find((item) => item.key === "dashboard");
-  const invoices = items.find((item) => item.key === "supplier-invoices");
+  const inventory = items.find((item) => item.key === "inventory");
 
   assert.ok(dashboard);
   assert.equal(isStaffNavActive("/admin", dashboard), true);
   assert.equal(isStaffNavActive("/admin/categories", dashboard), false);
-  assert.ok(invoices);
+  assert.ok(inventory);
+  assert.equal(isStaffNavActive("/admin/inventory/supply-123", inventory), true);
   assert.equal(
-    isStaffNavActive("/admin/supplier-invoices/invoice-123", invoices),
-    true,
+    getActiveStaffNavigationGroupKey("/admin/inventory/supply-123", nodes),
+    "admin-operations",
   );
-  assert.equal(
-    getActiveStaffNavigationGroupKey(
-      "/admin/supplier-invoices/invoice-123",
-      nodes,
-    ),
-    "suppliers",
-  );
-  assert.equal(
-    getActiveStaffNavigationGroupKey("/admin/categories", nodes),
-    "catalog",
-  );
+  assert.equal(getActiveStaffNavigationGroupKey("/admin/categories", nodes), "catalog");
   assert.equal(getActiveStaffNavigationGroupKey("/admin", nodes), null);
 });
 
 test("selecting a group closes the previous group and toggles itself", () => {
   assert.equal(
-    getNextOpenStaffNavigationGroupKey("catalog", "suppliers"),
-    "suppliers",
+    getNextOpenStaffNavigationGroupKey("catalog", "admin-operations"),
+    "admin-operations",
   );
-  assert.equal(
-    getNextOpenStaffNavigationGroupKey("suppliers", "suppliers"),
-    null,
-  );
-  assert.equal(
-    getNextOpenStaffNavigationGroupKey(null, "administration"),
-    "administration",
-  );
+  assert.equal(getNextOpenStaffNavigationGroupKey("admin-operations", "admin-operations"), null);
+  assert.equal(getNextOpenStaffNavigationGroupKey(null, "administration"), "administration");
 });

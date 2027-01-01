@@ -1,0 +1,14 @@
+// FROZEN (PR #214): procurement, recipe and formal count features are paused to simplify inventory.
+// Restore this source only after re-enabling the models, reviewing schema compatibility, and testing. See docs/inventory/frozen-features.md.
+
+export function normalizeSupplierSlug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function isValidSupplierSlug(value: string) {
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+}

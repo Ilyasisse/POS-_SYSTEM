@@ -6,44 +6,34 @@ import {
 
 const ZERO = new Prisma.Decimal(0);
 const QUANTITY_SCALE = 6;
-const COST_SCALE = 6;
+export const COST_SCALE = 6;
 
 export type DecimalInput = Prisma.Decimal | string | number;
 
-export function decimalQuantity(value: DecimalInput, field = "Quantity") {
-  let quantity: Prisma.Decimal;
+// Validates and rounds non-negative decimals, with optional zero rejection and precision.
+export function validateDecimal(
+  value: DecimalInput,
+  { field = "Quantity", allowZero = true, scale = QUANTITY_SCALE } = {},
+) {
+  let decimal: Prisma.Decimal;
   try {
-    quantity = new Prisma.Decimal(value).toDecimalPlaces(
-      QUANTITY_SCALE,
+    decimal = new Prisma.Decimal(value).toDecimalPlaces(
+      scale,
       Prisma.Decimal.ROUND_HALF_UP,
     );
   } catch {
     throw new Error(`${field} must be a valid decimal quantity.`);
   }
-  if (!quantity.isFinite() || quantity.isNegative()) {
+  if (!decimal.isFinite() || decimal.isNegative()) {
     throw new Error(`${field} must be zero or greater.`);
   }
-  return quantity;
-}
-
-export function positiveDecimalQuantity(
-  value: DecimalInput,
-  field = "Quantity",
-) {
-  const quantity = decimalQuantity(value, field);
-  if (quantity.lte(ZERO))
+  if (!allowZero && decimal.isZero()) {
     throw new Error(`${field} must be greater than zero.`);
-  return quantity;
+  }
+  return decimal;
 }
 
-export function decimalCost(value: DecimalInput, field = "Cost") {
-  const cost = decimalQuantity(value, field).toDecimalPlaces(
-    COST_SCALE,
-    Prisma.Decimal.ROUND_HALF_UP,
-  );
-  return cost;
-}
-
+// Converts canonical inventory units into human-readable display labels.
 export function canonicalUnitLabel(unit: CanonicalUnit | null) {
   if (unit === "GRAM") return "g";
   if (unit === "MILLILITRE") return "ml";
@@ -57,6 +47,7 @@ export type LegacyUnitConversion = {
   coverage: InventoryDataCoverage;
 };
 
+// Maps legacy inventory units to canonical units, conversion factors, and coverage status.
 export function classifyLegacyUnit(unit: string): LegacyUnitConversion {
   const normalized = unit.trim().toLowerCase();
   if (["g", "gm", "gram", "grams"].includes(normalized)) {
@@ -109,24 +100,26 @@ export function classifyLegacyUnit(unit: string): LegacyUnitConversion {
   };
 }
 
+// Please review for removal. This helper appears to be used only in tests and converts legacy measurement units.
 export function convertLegacyQuantity(quantity: DecimalInput, unit: string) {
   const conversion = classifyLegacyUnit(unit);
   return {
     ...conversion,
-    quantity: decimalQuantity(quantity).mul(conversion.factor),
+    quantity: validateDecimal(quantity).mul(conversion.factor),
   };
 }
 
+// Converts purchased units into the quantity tracked in inventory.
 export function convertPurchaseQuantity(
   purchasedQuantity: DecimalInput,
   canonicalQuantityPerPurchaseUnit: DecimalInput,
 ) {
-  return positiveDecimalQuantity(purchasedQuantity, "Purchased quantity")
+  return validateDecimal(purchasedQuantity, { field: "Purchased quantity", allowZero: false })
     .mul(
-      positiveDecimalQuantity(
-        canonicalQuantityPerPurchaseUnit,
-        "Purchase-unit conversion",
-      ),
+      validateDecimal(canonicalQuantityPerPurchaseUnit, {
+        field: "Purchase-unit conversion",
+        allowZero: false,
+      }),
     )
     .toDecimalPlaces(QUANTITY_SCALE, Prisma.Decimal.ROUND_HALF_UP);
 }
@@ -138,15 +131,24 @@ export function calculateRecipeStandardCost(
     standardUnitCost: DecimalInput | null;
   }[],
 ) {
-  const recipeYield = positiveDecimalQuantity(yieldQuantity, "Recipe yield");
+  const recipeYield = validateDecimal(yieldQuantity, {
+    field: "Recipe yield",
+    allowZero: false,
+  });
   if (ingredients.some((ingredient) => ingredient.standardUnitCost == null)) {
     return { unitCost: null, coverage: "MISSING_COST" as const };
   }
   const total = ingredients.reduce(
     (sum, ingredient) =>
       sum.add(
-        positiveDecimalQuantity(ingredient.quantity, "Ingredient quantity").mul(
-          decimalCost(ingredient.standardUnitCost!, "Ingredient cost"),
+        validateDecimal(ingredient.quantity, {
+          field: "Ingredient quantity",
+          allowZero: false,
+        }).mul(
+          validateDecimal(ingredient.standardUnitCost!, {
+            field: "Ingredient cost",
+            scale: COST_SCALE,
+          }),
         ),
       ),
     ZERO,
@@ -219,8 +221,8 @@ export function calculateCountVariance(
   expected: DecimalInput,
   physical: DecimalInput,
 ) {
-  return decimalQuantity(physical, "Physical quantity")
-    .sub(decimalQuantity(expected, "Expected quantity"))
+  return validateDecimal(physical, { field: "Physical quantity" })
+    .sub(validateDecimal(expected, { field: "Expected quantity" }))
     .toDecimalPlaces(QUANTITY_SCALE, Prisma.Decimal.ROUND_HALF_UP);
 }
 
@@ -229,7 +231,7 @@ export function inventoryValue(
   unitCost: DecimalInput | null,
 ) {
   if (unitCost == null) return null;
-  return decimalQuantity(quantity)
-    .mul(decimalCost(unitCost))
+  return validateDecimal(quantity)
+    .mul(validateDecimal(unitCost, { field: "Cost", scale: COST_SCALE }))
     .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
 }

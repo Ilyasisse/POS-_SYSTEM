@@ -10,23 +10,14 @@ import {
   getKitchenReport,
   getOperationsReport,
   getStaffReport,
-  getSupplierReport,
 } from "@/lib/reports/services/advanced-report-service";
 
-type AdvancedReport =
-  | "inventory"
-  | "staff"
-  | "kitchen"
-  | "customers"
-  | "suppliers"
-  | "finance"
-  | "operations";
+type AdvancedReport = "inventory" | "staff" | "kitchen" | "customers" | "finance" | "operations";
 const handlers = {
   inventory: getInventoryReport,
   staff: getStaffReport,
   kitchen: getKitchenReport,
   customers: getCustomerReport,
-  suppliers: getSupplierReport,
   finance: getFinanceReport,
   operations: getOperationsReport,
 } as const;

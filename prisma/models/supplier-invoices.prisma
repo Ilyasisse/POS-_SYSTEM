@@ -1,3 +1,5 @@
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierInvoice {
   id                       String                       @id @default(cuid())
   supplierId               String
@@ -46,8 +48,12 @@ model SupplierInvoice {
   @@index([recurrenceScheduleId, status])
   @@index([source, status, createdAt])
   @@index([createdByUserId, createdAt])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierInvoiceRecurrence {
   id                String                          @id @default(cuid())
   supplierId        String
@@ -77,8 +83,12 @@ model SupplierInvoiceRecurrence {
   @@index([isActive, nextRunDate])
   @@index([supplierId, isActive])
   @@index([createdByUserId, createdAt])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierInvoiceRecurrenceItem {
   id                    String                    @id @default(cuid())
   recurrenceId          String
@@ -93,10 +103,14 @@ model SupplierInvoiceRecurrenceItem {
   @@unique([recurrenceId, supplierCatalogItemId], map: "SupplierInvoiceRecurrenceItem_recurrence_catalog_key")
   @@unique([recurrenceId, sequence], map: "SupplierInvoiceRecurrenceItem_recurrence_sequence_key")
   @@index([supplierCatalogItemId])
+
+  @@ignore
 }
 
 /// A dated portion of a supplier invoice. Existing invoices without rows here
 /// keep their legacy single-due-date behaviour until explicitly split.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierInvoiceInstallment {
   id          String                      @id @default(cuid())
   invoiceId   String
@@ -115,8 +129,12 @@ model SupplierInvoiceInstallment {
   @@unique([invoiceId, sequence])
   @@index([invoiceId, dueDate])
   @@index([billId, status, dueDate])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierInvoiceItem {
   id                    String               @id @default(cuid())
   invoiceId             String
@@ -134,6 +152,8 @@ model SupplierInvoiceItem {
 
   @@unique([invoiceId, supplierCatalogItemId])
   @@index([supplierCatalogItemId])
+
+  @@ignore
 }
 
 enum SupplierInvoiceStatus {

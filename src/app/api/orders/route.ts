@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { createKitchenTicketState } from "@/lib/kitchen/kitchen-tickets";
 import type { SelectedModifierLine } from "@/lib/types";
-import { selectEffectiveRecipe, snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
+import { snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
+// FROZEN (PR #214) selectEffectiveRecipe
 import { deductProductInventoryForSale, sendInventoryAlerts } from "@/lib/inventory/inventory";
 import {
   ModifierSelectionError,
@@ -155,17 +156,18 @@ export async function POST(request: Request) {
           cost: true,
           availableForSale: true,
           availabilityRestoresAt: true,
-          recipeVersions: {
-            where: { isActive: true },
-            select: {
-              id: true,
-              standardCost: true,
-              costCoverage: true,
-              effectiveFrom: true,
-              effectiveTo: true,
-              isActive: true,
-            },
-          },
+          // FROZEN (PR #214): Recipes are frozen; do not query ignored Prisma relation.
+          //           recipeVersions: {
+          //             where: { isActive: true },
+          //             select: {
+          //               id: true,
+          //               standardCost: true,
+          //               costCoverage: true,
+          //               effectiveFrom: true,
+          //               effectiveTo: true,
+          //               isActive: true,
+          //             },
+          //           },
           modifiers: {
             where: { modifierGroup: { isActive: true } },
             select: {
@@ -277,27 +279,27 @@ export async function POST(request: Request) {
       });
 
       const selectedModifiers: PreparedModifier[] = uniqueModifierIds.map((modifierId) => {
-          const modifier = modifierMap.get(modifierId);
+        const modifier = modifierMap.get(modifierId);
 
         if (
           !modifier ||
           !product.modifiers.some((option) => option.id === modifier.id && option.isActive)
         ) {
           throw new ModifierSelectionError(
-              `Modifier ${modifierId} is invalid for product ${product.name}.`,
-            );
-          }
+            `Modifier ${modifierId} is invalid for product ${product.name}.`,
+          );
+        }
 
-          const incomingModifier = incomingModifierMap.get(modifierId);
+        const incomingModifier = incomingModifierMap.get(modifierId);
 
-          return {
-            groupId: modifier.modifierGroup.id,
-            groupName: modifier.modifierGroup.name,
-            optionId: modifier.id,
-            optionName: modifier.name,
-            price: roundCurrency(Number(modifier.price)),
-            qty: Math.max(1, Number(incomingModifier?.qty) || 1),
-          };
+        return {
+          groupId: modifier.modifierGroup.id,
+          groupName: modifier.modifierGroup.name,
+          optionId: modifier.id,
+          optionName: modifier.name,
+          price: roundCurrency(Number(modifier.price)),
+          qty: Math.max(1, Number(incomingModifier?.qty) || 1),
+        };
       });
 
       let assignedBaristaId: string | null = null;
@@ -342,7 +344,9 @@ export async function POST(request: Request) {
         unitPrice,
         lineTotal,
         costSnapshot: snapshotInventoryCost(
-          selectEffectiveRecipe(product.recipeVersions, new Date()),
+          // FROZEN: use existing finished-product cost fallback.
+          // FROZEN (PR #214) selectEffectiveRecipe
+          null,
           product.cost,
         ),
         modifiers: selectedModifiers,
@@ -354,13 +358,13 @@ export async function POST(request: Request) {
     calculatedTotal = roundCurrency(calculatedTotal);
 
     const savedOrderItems: SavedOrderItemForTicket[] = preparedLines.map((line) => ({
-        id: crypto.randomUUID(),
-        productName: line.productName,
-        qty: line.qty,
-        station: line.station,
-        assignedUserId: line.assignedBaristaId,
-        assignedUserName: line.assignedBaristaName,
-        modifiers: line.modifiers,
+      id: crypto.randomUUID(),
+      productName: line.productName,
+      qty: line.qty,
+      station: line.station,
+      assignedUserId: line.assignedBaristaId,
+      assignedUserName: line.assignedBaristaName,
+      modifiers: line.modifiers,
     }));
 
     const result = await prisma.$transaction(

@@ -10,13 +10,10 @@ import {
   ReceiptText,
   Settings,
   TableProperties,
-  Truck,
   Users,
   WalletCards,
   ShoppingBasket,
-  ShoppingCart,
   Wrench,
-  MessageCircle,
   ContactRound,
 } from "lucide-react";
 import { PERMISSIONS, type Permission } from "@/lib/auth/permissions";
@@ -143,34 +140,38 @@ export const adminNavigationItems: readonly AdminNavigationItem[] = [
     icon: WalletCards,
     permission: PERMISSIONS.DAILY_CASH_MANAGE,
   },
-  {
-    key: "suppliers",
-    href: "/admin/suppliers",
-    label: "Suppliers",
-    icon: Truck,
-    permission: PERMISSIONS.SUPPLIER_MANAGE,
-  },
-  {
-    key: "supplier-purchase-orders",
-    href: "/admin/supplier-purchase-orders",
-    label: "Purchase orders",
-    icon: ShoppingCart,
-    permission: PERMISSIONS.SUPPLIER_MANAGE,
-  },
-  {
-    key: "supplier-order-schedules",
-    href: "/admin/supplier-order-schedules",
-    label: "WhatsApp ordering",
-    icon: MessageCircle,
-    permission: PERMISSIONS.SUPPLIER_MANAGE,
-  },
-  {
-    key: "supplier-invoices",
-    href: "/admin/supplier-invoices",
-    label: "Supplier invoices",
-    icon: ClipboardList,
-    permission: PERMISSIONS.SUPPLIER_MANAGE,
-  },
+  // FROZEN (PR #214): supplier workflows are paused.
+  // {
+  // key: "suppliers",
+  // href: "/admin/suppliers",
+  // label: "Suppliers",
+  // icon: Truck,
+  // permission: PERMISSIONS.SUPPLIER_MANAGE,
+  // },
+  // FROZEN (PR #214): supplier workflows are paused.
+  // {
+  // key: "supplier-purchase-orders",
+  // href: "/admin/supplier-purchase-orders",
+  // label: "Purchase orders",
+  // icon: ShoppingCart,
+  // permission: PERMISSIONS.SUPPLIER_MANAGE,
+  // },
+  // FROZEN (PR #214): supplier workflows are paused.
+  // {
+  // key: "supplier-order-schedules",
+  // href: "/admin/supplier-order-schedules",
+  // label: "WhatsApp ordering",
+  // icon: MessageCircle,
+  // permission: PERMISSIONS.SUPPLIER_MANAGE,
+  // },
+  // FROZEN (PR #214): supplier workflows are paused.
+  // {
+  // key: "supplier-invoices",
+  // href: "/admin/supplier-invoices",
+  // label: "Supplier invoices",
+  // icon: ClipboardList,
+  // permission: PERMISSIONS.SUPPLIER_MANAGE,
+  // },
   {
     key: "supplies",
     href: "/admin/supplies",
@@ -206,13 +207,14 @@ export const adminNavigationItems: readonly AdminNavigationItem[] = [
     icon: Wrench,
     permission: PERMISSIONS.ADMIN_ACCESS,
   },
-  {
-    key: "supplier-bills",
-    href: "/admin/reports/supplier-bills",
-    label: "Supplier bills",
-    icon: ReceiptText,
-    permission: PERMISSIONS.SUPPLIER_MANAGE,
-  },
+  // FROZEN (PR #214): supplier workflows are paused.
+  // {
+  // key: "supplier-bills",
+  // href: "/admin/reports/supplier-bills",
+  // label: "Supplier bills",
+  // icon: ReceiptText,
+  // permission: PERMISSIONS.SUPPLIER_MANAGE,
+  // },
   {
     key: "settings",
     href: "/admin/settings",

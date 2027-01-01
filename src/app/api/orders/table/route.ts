@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { createKitchenTicketState } from "@/lib/kitchen/kitchen-tickets";
 import type { SelectedModifierLine } from "@/lib/types";
-import { selectEffectiveRecipe, snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
+import { snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
+// FROZEN (PR #214) selectEffectiveRecipe
 import { deductProductInventoryForSale, sendInventoryAlerts } from "@/lib/inventory/inventory";
 import { resolveTableCheckIdentity } from "@/lib/cashier/table-checks";
 import { resolveProductBasePrice } from "@/lib/catalog/open-price";
@@ -158,17 +159,18 @@ export async function POST(request: Request) {
           cost: true,
           availableForSale: true,
           availabilityRestoresAt: true,
-          recipeVersions: {
-            where: { isActive: true },
-            select: {
-              id: true,
-              standardCost: true,
-              costCoverage: true,
-              effectiveFrom: true,
-              effectiveTo: true,
-              isActive: true,
-            },
-          },
+          // FROZEN (PR #214): Recipes are frozen; do not query ignored Prisma relation.
+          //           recipeVersions: {
+          //             where: { isActive: true },
+          //             select: {
+          //               id: true,
+          //               standardCost: true,
+          //               costCoverage: true,
+          //               effectiveFrom: true,
+          //               effectiveTo: true,
+          //               isActive: true,
+          //             },
+          //           },
           modifiers: {
             where: { modifierGroup: { isActive: true } },
             select: {
@@ -349,7 +351,9 @@ export async function POST(request: Request) {
         basePrice: priceResolution.basePrice,
         isOpenPrice: product.isOpenPrice,
         costSnapshot: snapshotInventoryCost(
-          selectEffectiveRecipe(product.recipeVersions, new Date()),
+          // FROZEN: use existing finished-product cost fallback.
+          // FROZEN (PR #214) selectEffectiveRecipe
+          null,
           product.cost,
         ),
         modifiers: selectedModifiers,

@@ -11,8 +11,7 @@ import {
   classifyLegacyUnit,
   convertLegacyQuantity,
   convertPurchaseQuantity,
-  decimalCost,
-  decimalQuantity,
+  validateDecimal,
   inventoryValue,
   selectEffectiveRecipe,
   snapshotInventoryCost,
@@ -27,14 +26,26 @@ import {
 } from "../../src/lib/inventory/supply-units";
 
 test("decimal quantities retain three and six-place precision without floating point", () => {
-  assert.equal(decimalQuantity("0.125").toString(), "0.125");
-  assert.equal(decimalQuantity("1.2345678").toString(), "1.234568");
-  assert.equal(decimalCost("1.2345678").toString(), "1.234568");
+  assert.equal(validateDecimal("0.125").toString(), "0.125");
+  assert.equal(validateDecimal("1.2345678").toString(), "1.234568");
+  assert.equal(validateDecimal("1.2345678", { field: "Cost" }).toString(), "1.234568");
 });
 
 test("negative and invalid quantities are rejected", () => {
-  assert.throws(() => decimalQuantity("-0.001"), /zero or greater/);
-  assert.throws(() => decimalQuantity("not-a-number"), /valid decimal/);
+  assert.throws(() => validateDecimal("-0.001"), /zero or greater/);
+  assert.throws(() => validateDecimal("not-a-number"), /valid decimal/);
+});
+
+test("decimal validation supports zero rules and configurable precision", () => {
+  assert.equal(validateDecimal(0).toString(), "0");
+  assert.equal(validateDecimal("0.5", { allowZero: false }).toString(), "0.5");
+  assert.throws(() => validateDecimal(0, { allowZero: false }), /greater than zero/);
+  assert.throws(() => validateDecimal("0.0000001", { allowZero: false }), /greater than zero/);
+  assert.equal(validateDecimal("0.0000006", { allowZero: false }).toString(), "0.000001");
+  assert.equal(validateDecimal("10.5678", { scale: 2 }).toString(), "10.57");
+  assert.throws(() => validateDecimal("-1", {
+    field: "Cost",
+  }), /Cost must be zero or greater/);
 });
 
 test("kilograms convert confidently to grams", () => {
@@ -175,7 +186,7 @@ test("standard-cost permission is admin-only and count approval is manager-capab
 test("supply forms display recorded units and convert exact quantities back to stock", () => {
   const kg = supplyStockUnit({ unit: "Kg", canonicalUnit: "GRAM" });
   assert.equal(kg.label, "Kg");
-  assert.equal(supplyDisplayQuantity(decimalQuantity("3000"), kg.factor), "3");
+  assert.equal(supplyDisplayQuantity(validateDecimal("3000"), kg.factor), "3");
   assert.equal(supplyInputQuantity("0.5", kg.factor).toFixed(), "500");
   assert.equal(supplyInputQuantity(kg.step, kg.factor).toFixed(), "0.000001");
   assert.throws(() => supplyInputQuantity("0.0000000001", kg.factor), /9 decimal places/);
@@ -190,14 +201,14 @@ test("confirmed packages and trips use their recorded count without scaling stoc
     assert.equal(classifySupplyUnit(unit).canonicalUnit, "PIECE");
     const stockUnit = supplyStockUnit({ unit, canonicalUnit: "PIECE" });
     assert.equal(stockUnit.label, unit);
-    assert.equal(supplyDisplayQuantity(decimalQuantity("2"), stockUnit.factor), "2");
+    assert.equal(supplyDisplayQuantity(validateDecimal("2"), stockUnit.factor), "2");
   }
   assert.equal(classifySupplyUnit("bucket").canonicalUnit, null);
   assert.equal(classifySupplyUnit("bucket", true).canonicalUnit, "PIECE");
 });
 
 test("recent activity converts canonical movements and preserves historical amounts", () => {
-  const before = { itemName: "Bariis (Kg)", delta: decimalQuantity("0.5").negated() };
+  const before = { itemName: "Bariis (Kg)", delta: validateDecimal("0.5").negated() };
   assert.deepEqual(supplyMovementDisplay({ ...before, canonicalUnit: null }), {
     name: "Bariis",
     quantity: "-0.5",
@@ -206,7 +217,7 @@ test("recent activity converts canonical movements and preserves historical amou
   assert.deepEqual(
     supplyMovementDisplay({
       ...before,
-      delta: decimalQuantity("500").negated(),
+      delta: validateDecimal("500").negated(),
       canonicalUnit: "GRAM",
     }),
     supplyMovementDisplay({ ...before, canonicalUnit: null }),
@@ -214,7 +225,7 @@ test("recent activity converts canonical movements and preserves historical amou
   assert.deepEqual(
     supplyMovementDisplay({
       itemName: "Caano (large bottle (4L))",
-      delta: decimalQuantity("1"),
+      delta: validateDecimal("1"),
       canonicalUnit: "PIECE",
       supply: { unit: "large bottle (4L)" },
     }),
@@ -254,13 +265,13 @@ test("count, volume, and unfamiliar unit labels preserve their quantities and un
 
 test("weight labels leave numeric form values, fractional boxes, and costs exact", () => {
   const kg = supplyStockUnit({ unit: "kg", canonicalUnit: "GRAM" });
-  const numeric = supplyDisplayQuantity(decimalQuantity("1250"), kg.factor);
+  const numeric = supplyDisplayQuantity(validateDecimal("1250"), kg.factor);
   assert.equal(supplyQuantityLabel(numeric, kg.label), "1 kg 250 g");
   assert.equal(numeric, "1.25");
   assert.equal(supplyInputQuantity(numeric, kg.factor).toFixed(), "1250");
   const box = supplyStockUnit({ unit: "Box", canonicalUnit: "PIECE" });
   assert.equal(supplyInputQuantity("1.5", box.factor).toFixed(), "1.5");
-  assert.equal(decimalCost("0.000333").toFixed(), "0.000333");
+  assert.equal(validateDecimal("0.000333", { field: "Cost" }).toFixed(), "0.000333");
 });
 
 test("movement labels preserve legacy weights and the historical unit after edits", () => {

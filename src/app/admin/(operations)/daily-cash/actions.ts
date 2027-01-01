@@ -9,22 +9,17 @@ import {
   deleteManualExpense,
   finalizeDailyCash,
   overrideDailySalary,
-  payDailyCashObligation,
-  payDailyCashSupplierAdvance,
   payDailyCashSupply,
   payDailySalary,
   undoDailyCashSavingsDeposit,
-  undoDailyCashSupplierPayment,
   undoDailyCashSupplyPayment,
   undoDailySalary,
 } from "@/lib/daily-cash/service";
 
-const text = (formData: FormData, name: string) =>
-  String(formData.get(name) ?? "").trim();
+const text = (formData: FormData, name: string) => String(formData.get(name) ?? "").trim();
 const money = (formData: FormData, name: string) => Number(formData.get(name));
 function refresh() {
   revalidatePath("/admin/daily-cash");
-  revalidatePath("/admin/reports/supplier-bills");
   revalidatePath("/admin/supplies");
   revalidatePath("/admin");
 }
@@ -89,9 +84,7 @@ export async function createSavingsDepositAction(formData: FormData) {
     userId: user.id,
   });
   if (!result.ok)
-    throw new Error(
-      "message" in result ? result.message : "Unable to move cash to savings.",
-    );
+    throw new Error("message" in result ? result.message : "Unable to move cash to savings.");
   refresh();
 }
 export async function undoSavingsDepositAction(formData: FormData) {
@@ -109,8 +102,7 @@ export async function undoPaidActivityAction(input: {
 }) {
   await requirePermission(PERMISSIONS.DAILY_CASH_MANAGE);
   const prefix = `${input.type.toLowerCase()}:`;
-  if (!input.rowId.startsWith(prefix))
-    throw new Error("Invalid paid activity.");
+  if (!input.rowId.startsWith(prefix)) throw new Error("Invalid paid activity.");
   const sourceId = input.rowId.slice(prefix.length);
   if (!sourceId) throw new Error("Paid activity not found.");
 
@@ -119,7 +111,8 @@ export async function undoPaidActivityAction(input: {
   } else if (input.type === "MANUAL") {
     await deleteManualExpense({ dateKey: input.date, id: sourceId });
   } else if (input.type === "SUPPLIER") {
-    await undoDailyCashSupplierPayment({ dateKey: input.date, id: sourceId });
+    // FROZEN (PR #214): do not allow reversing historical supplier payments.
+    throw new Error("Supplier payments are read-only while procurement is paused.");
   } else if (input.type === "SUPPLY") {
     await undoDailyCashSupplyPayment({ dateKey: input.date, id: sourceId });
   } else {
@@ -144,42 +137,43 @@ export async function paySupplyBalanceAction(formData: FormData) {
     );
   refresh();
 }
-export async function paySupplierObligationAction(formData: FormData) {
-  const user = await requirePermission(PERMISSIONS.DAILY_CASH_MANAGE);
-  const result = await payDailyCashObligation({
-    dateKey: text(formData, "date"),
-    billId: text(formData, "billId"),
-    installmentId: text(formData, "installmentId") || null,
-    amount: money(formData, "amount"),
-    userId: user.id,
-    confirmSavings: formData.get("confirmSavings") === "on",
-    allowOverpayment: formData.get("allowOverpayment") === "on",
-  });
-  if (!result.ok)
-    throw new Error(
-      result.code === "SAVINGS_CONFIRMATION_REQUIRED"
-        ? `This payment needs $${result.savingsAmount} from savings. Tick the confirmation box and submit again.`
-        : result.message,
-    );
-  refresh();
-}
-export async function paySupplierAdvanceAction(formData: FormData) {
-  const user = await requirePermission(PERMISSIONS.DAILY_CASH_MANAGE);
-  const result = await payDailyCashSupplierAdvance({
-    dateKey: text(formData, "date"),
-    supplierId: text(formData, "supplierId"),
-    amount: money(formData, "amount"),
-    userId: user.id,
-    confirmSavings: formData.get("confirmSavings") === "on",
-  });
-  if (!result.ok)
-    throw new Error(
-      result.code === "SAVINGS_CONFIRMATION_REQUIRED"
-        ? `This payment needs $${result.savingsAmount} from savings. Tick the confirmation box and submit again.`
-        : result.message,
-    );
-  refresh();
-}
+// FROZEN (PR #214): Supplier settlement actions disabled.
+// export async function paySupplierObligationAction(formData: FormData) {
+//   const user = await requirePermission(PERMISSIONS.DAILY_CASH_MANAGE);
+//   const result = await payDailyCashObligation({
+//     dateKey: text(formData, "date"),
+//     billId: text(formData, "billId"),
+//     installmentId: text(formData, "installmentId") || null,
+//     amount: money(formData, "amount"),
+//     userId: user.id,
+//     confirmSavings: formData.get("confirmSavings") === "on",
+//     allowOverpayment: formData.get("allowOverpayment") === "on",
+//   });
+//   if (!result.ok)
+//     throw new Error(
+//       result.code === "SAVINGS_CONFIRMATION_REQUIRED"
+//         ? `This payment needs $${result.savingsAmount} from savings. Tick the confirmation box and submit again.`
+//         : result.message,
+//     );
+//   refresh();
+// }
+// export async function paySupplierAdvanceAction(formData: FormData) {
+//   const user = await requirePermission(PERMISSIONS.DAILY_CASH_MANAGE);
+//   const result = await payDailyCashSupplierAdvance({
+//     dateKey: text(formData, "date"),
+//     supplierId: text(formData, "supplierId"),
+//     amount: money(formData, "amount"),
+//     userId: user.id,
+//     confirmSavings: formData.get("confirmSavings") === "on",
+//   });
+//   if (!result.ok)
+//     throw new Error(
+//       result.code === "SAVINGS_CONFIRMATION_REQUIRED"
+//         ? `This payment needs $${result.savingsAmount} from savings. Tick the confirmation box and submit again.`
+//         : result.message,
+//     );
+//   refresh();
+// }
 export async function finalizeDailyCashAction(formData: FormData) {
   const user = await requirePermission(PERMISSIONS.DAILY_CASH_MANAGE);
   await finalizeDailyCash({ dateKey: text(formData, "date"), userId: user.id });

@@ -21,7 +21,7 @@ const reports = new Set<ExportReport>([
   "staff",
   "kitchen",
   "customers",
-  "suppliers",
+  // FROZEN (PR #214): "supplier" export is unavailable.
   "finance",
   "operations",
 ]);
@@ -33,18 +33,12 @@ export async function POST(request: Request) {
   const url = new URL(request.url);
   const report = url.searchParams.get("report");
   const format = url.searchParams.get("format");
-  if (
-    !report ||
-    !formats.has(format as ExportFormat) ||
-    !reports.has(report as ExportReport)
-  )
+  if (!report || !formats.has(format as ExportFormat) || !reports.has(report as ExportReport))
     return NextResponse.json(
       { error: "report and format=csv|xlsx|pdf|print are required." },
       { status: 400 },
     );
-  const parsed = reportQuerySchema.safeParse(
-    Object.fromEntries(url.searchParams.entries()),
-  );
+  const parsed = reportQuerySchema.safeParse(Object.fromEntries(url.searchParams.entries()));
   if (!parsed.success)
     return NextResponse.json(
       { error: "Invalid report filters.", details: parsed.error.flatten() },
@@ -73,8 +67,7 @@ export async function POST(request: Request) {
     const file = await toXlsx(`${report} report`, rows);
     return new NextResponse(new Uint8Array(file), {
       headers: {
-        "Content-Type":
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename=${report}-report.xlsx`,
       },
     });
