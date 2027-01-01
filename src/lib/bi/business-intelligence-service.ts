@@ -60,46 +60,47 @@ async function recordOwnerWithdrawal(input: {
   });
 }
 
-async function receivePurchaseOrder(input: {
-  purchaseOrderId: string;
-  actorUserId: string;
-  qualityRating?: number;
-  rejectionQuantity?: Prisma.Decimal.Value;
-  rejectionReason?: string;
-  completionNote?: string;
-  items: Array<{
-    purchaseOrderItemId: string;
-    expectedQuantity: Prisma.Decimal.Value;
-    receivedQuantity: Prisma.Decimal.Value;
-  }>;
-}) {
-  if (
-    input.qualityRating != null &&
-    (input.qualityRating < 1 || input.qualityRating > 5)
-  )
-    throw new Error("Quality rating must be from 1 to 5.");
-  return prisma.supplierReceiving.create({
-    data: {
-      purchaseOrderId: input.purchaseOrderId,
-      receivedByUserId: input.actorUserId,
-      qualityRating: input.qualityRating,
-      rejectionQuantity:
-        input.rejectionQuantity == null
-          ? undefined
-          : new Prisma.Decimal(input.rejectionQuantity),
-      rejectionReason: input.rejectionReason,
-      completionNote: input.completionNote,
-      items: {
-        create: input.items.map((item) => ({
-          purchaseOrderItemId: item.purchaseOrderItemId,
-          expectedQuantity: new Prisma.Decimal(item.expectedQuantity),
-          receivedQuantity: new Prisma.Decimal(item.receivedQuantity),
-        })),
-      },
-    },
-  });
-}
-
+// FROZEN (PR #214): Supplier receiving is paused.
+// async function receivePurchaseOrder(input: {
+//   purchaseOrderId: string;
+//   actorUserId: string;
+//   qualityRating?: number;
+//   rejectionQuantity?: Prisma.Decimal.Value;
+//   rejectionReason?: string;
+//   completionNote?: string;
+//   items: Array<{
+//     purchaseOrderItemId: string;
+//     expectedQuantity: Prisma.Decimal.Value;
+//     receivedQuantity: Prisma.Decimal.Value;
+//   }>;
+// }) {
+//   if (
+//     input.qualityRating != null &&
+//     (input.qualityRating < 1 || input.qualityRating > 5)
+//   )
+//     throw new Error("Quality rating must be from 1 to 5.");
+//   return prisma.supplierReceiving.create({
+//     data: {
+//       purchaseOrderId: input.purchaseOrderId,
+//       receivedByUserId: input.actorUserId,
+//       qualityRating: input.qualityRating,
+//       rejectionQuantity:
+//         input.rejectionQuantity == null
+//           ? undefined
+//           : new Prisma.Decimal(input.rejectionQuantity),
+//       rejectionReason: input.rejectionReason,
+//       completionNote: input.completionNote,
+//       items: {
+//         create: input.items.map((item) => ({
+//           purchaseOrderItemId: item.purchaseOrderItemId,
+//           expectedQuantity: new Prisma.Decimal(item.expectedQuantity),
+//           receivedQuantity: new Prisma.Decimal(item.receivedQuantity),
+//         })),
+//       },
+//     },
+//   });
+// }
+//
 async function recordFeedback(input: {
   orderId?: string;
   rating?: number;

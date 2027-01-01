@@ -7,7 +7,6 @@ import {
   ChartNoAxesCombined,
   Layers3,
   ListTree,
-  MessageCircle,
   Package,
   Puzzle,
   ReceiptText,
@@ -97,7 +96,6 @@ const quickAccessNEW = [
 ];
 type DashboardProps = {
   lowStockSupplies: number;
-  whatsappFailedRuns: number;
   todayOrders: {
     id: string;
     status: string;
@@ -105,14 +103,8 @@ type DashboardProps = {
   }[];
 };
 
-export default function Dashboard({
-  lowStockSupplies,
-  whatsappFailedRuns,
-  todayOrders,
-}: DashboardProps) {
-  const openTodayOrders = todayOrders.filter(
-    (order) => order.status === "OPEN",
-  ).length;
+export default function Dashboard({ lowStockSupplies, todayOrders }: DashboardProps) {
+  const openTodayOrders = todayOrders.filter((order) => order.status === "OPEN").length;
   const notificationTime = formatTime(new Date());
 
   return (
@@ -124,7 +116,7 @@ export default function Dashboard({
           <Link
             prefetch={false}
             href="/admin/settings"
-            className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-bold text-foreground transition hover:bg-card"
+            className="border-border text-foreground hover:bg-card inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-bold transition"
           >
             Manage All
             <ArrowRight className="size-4" />
@@ -153,21 +145,11 @@ export default function Dashboard({
           time={notificationTime}
           tone="orange"
         />
-        <NotificationCard
-          icon={MessageCircle}
-          title="WhatsApp Alerts"
-          description={
-            whatsappFailedRuns > 0
-              ? `${whatsappFailedRuns} failed supplier order runs`
-              : "Scheduled supplier ordering ready"
-          }
-          time={notificationTime}
-          tone="green"
-        />
+        {/* FROZEN (PR #214): supplier WhatsApp ordering notifications are paused. */}
         <Link
           prefetch={false}
           href="/admin/inventory"
-          className="mt-3 inline-flex items-center gap-2 text-sm font-black text-blue-600 dark:text-blue-300 hover:text-blue-700 dark:hover:text-blue-300"
+          className="mt-3 inline-flex items-center gap-2 text-sm font-black text-blue-600 hover:text-blue-700 dark:text-blue-300 dark:hover:text-blue-300"
         >
           View all notifications
           <ArrowRight className="size-4" />

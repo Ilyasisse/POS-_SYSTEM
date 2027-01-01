@@ -21,8 +21,6 @@
     "test:inventory-costing": "tsx --test tests/unit/inventory-costing.test.ts",
     "test:kitchen-operations": "tsx --test tests/unit/kitchen-operations.test.ts",
     "waiter-balances:shift-date": "tsx scripts/shift-waiter-settlements.ts",
-    "test:suppliers": "tsx --test tests/unit/suppliers.test.ts",
-    "test:supplier-ordering": "tsx --test tests/unit/supplier-order-scheduling.test.ts",
     "test:profiles": "node --test tests/integration/staff-customer-migration.test.mjs && node --import tsx --test tests/unit/profile-resolution.test.ts tests/unit/permissions.test.ts"
   },
   "dependencies": {

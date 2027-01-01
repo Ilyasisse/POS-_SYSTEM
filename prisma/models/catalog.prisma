@@ -41,12 +41,12 @@ model Product {
   updatedAt                   DateTime              @updatedAt
   modifiers                   Modifier[]
   orderItems                  OrderItem[]
-  supplierCatalogItems        SupplierCatalogItem[]
+  supplierCatalogItems        SupplierCatalogItem[] @ignore
   category                    Category              @relation(fields: [categoryId], references: [id])
   standardCostUpdatedBy       Staff?                @relation("ProductStandardCostChangedBy", fields: [standardCostUpdatedByUserId], references: [id], onDelete: SetNull)
-  recipeVersions              RecipeVersion[]
+  recipeVersions              RecipeVersion[] @ignore
   stockEvents                 StockEvent[]
-  inventoryCountLines         InventoryCountLine[]
+  inventoryCountLines         InventoryCountLine[] @ignore
 
   @@index([categoryId, isActive])
   @@index([isOpenPrice, isActive])

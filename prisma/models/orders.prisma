@@ -85,7 +85,7 @@ model OrderItem {
   assignedUser         Staff?                @relation("AssignedOrderItems", fields: [assignedUserId], references: [id])
   order                Order                 @relation(fields: [orderId], references: [id])
   product              Product               @relation(fields: [productId], references: [id])
-  recipeVersion        RecipeVersion?        @relation(fields: [recipeVersionId], references: [id], onDelete: SetNull)
+  recipeVersion        RecipeVersion?        @relation(fields: [recipeVersionId], references: [id], onDelete: SetNull) @ignore
   modifiers            OrderItemModifier[]
   salesAdjustments     SalesAdjustment[]
   kitchenQualityEvents KitchenQualityEvent[]

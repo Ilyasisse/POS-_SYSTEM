@@ -42,7 +42,7 @@ model DailyCashDay {
   salaryPaidBy                       Staff?                     @relation("DailyCashSalaryPaidBy", fields: [salaryPaidByUserId], references: [id], onDelete: Restrict)
   finalizedBy                        Staff?                     @relation("DailyCashFinalizedBy", fields: [finalizedByUserId], references: [id], onDelete: Restrict)
   manualExpenses                     DailyCashManualExpense[]
-  supplierPayments                   DailyCashSupplierPayment[]
+  supplierPayments                   DailyCashSupplierPayment[] @ignore
   supplyPayments                     DailyCashSupplyPayment[]
   savingsDeposits                    DailyCashSavingsDeposit[]
 
@@ -71,6 +71,8 @@ model DailyCashManualExpense {
 }
 
 /// Links a real supplier payment to the Daily Cash day and records its funding.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model DailyCashSupplierPayment {
   id                String          @id @default(cuid())
   dailyCashDayId    String
@@ -86,6 +88,8 @@ model DailyCashSupplierPayment {
 
   @@index([dailyCashDayId, createdAt])
   @@index([recordedByUserId, createdAt])
+
+  @@ignore
 }
 
 /// A payment toward a closed daily supply batch, funded by one Daily Cash day.

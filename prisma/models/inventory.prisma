@@ -35,14 +35,14 @@ model InventorySupply {
   // Relationships: inventory movement, stock ledger and physical counts
   movements                   InventoryMovement[]
   stockEvents                 StockEvent[]
-  inventoryCountLines         InventoryCountLine[]
+  inventoryCountLines         InventoryCountLine[] @ignore
 
   // Relationships: suppliers and purchasing units
-  supplierCatalogItems        SupplierCatalogItem[]
-  purchaseUnitConversions     InventoryUnitConversion[]
+  supplierCatalogItems        SupplierCatalogItem[] @ignore
+  purchaseUnitConversions     InventoryUnitConversion[] @ignore
 
   // Relationships: recipe consumption and costing
-  recipeIngredients           RecipeIngredient[]
+  recipeIngredients           RecipeIngredient[] @ignore
   standardCostUpdatedBy       Staff?                    @relation("SupplyStandardCostChangedBy", fields: [standardCostUpdatedByUserId], references: [id], onDelete: SetNull)
 
   // Constraints and query indexes
@@ -92,6 +92,8 @@ model InventoryMovement {
 }
 
 /// Defines how a purchasing unit converts to a supply's canonical unit.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model InventoryUnitConversion {
   // Identity and target supply
   id                String          @id @default(cuid())
@@ -113,9 +115,13 @@ model InventoryUnitConversion {
   // Constraints and query indexes
   @@unique([supplyId, purchaseUnit])
   @@index([supplyId, isActive])
+
+  @@ignore
 }
 
 /// Versioned recipe for a menu product, with an effective period and cost snapshot.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model RecipeVersion {
   // Identity and product-specific version number
   id              String                @id @default(cuid())
@@ -146,9 +152,13 @@ model RecipeVersion {
   // Constraints and query indexes
   @@unique([productId, version])
   @@index([productId, effectiveFrom, effectiveTo])
+
+  @@ignore
 }
 
 /// Links an inventory supply to a specific recipe version.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model RecipeIngredient {
   // Identity and recipe/supply references
   id                       String          @id @default(cuid())
@@ -170,6 +180,8 @@ model RecipeIngredient {
   // Constraints and query indexes
   @@unique([recipeVersionId, supplyId])
   @@index([supplyId])
+
+  @@ignore
 }
 
 /// Detailed stock transaction ledger for products and supplies.
@@ -209,7 +221,7 @@ model StockEvent {
   // Relationships: inventory target and linked physical count line
   product                  Product?              @relation(fields: [productId], references: [id], onDelete: Restrict)
   supply                   InventorySupply?      @relation(fields: [supplyId], references: [id], onDelete: Restrict)
-  inventoryCountLine       InventoryCountLine?
+  inventoryCountLine       InventoryCountLine? @ignore
 
   // Relationships: staff/customer actor and approving staff
   actor                    Staff?                @relation("StockEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
@@ -225,6 +237,8 @@ model StockEvent {
 }
 
 /// Groups physical inventory counts into a session with submission and approval.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model InventoryCountSession {
   // Identity and counting business date
   id                String               @id @default(cuid())
@@ -253,9 +267,13 @@ model InventoryCountSession {
 
   // Constraints and query indexes
   @@index([businessDate, status])
+
+  @@ignore
 }
 
 /// Compares one item's expected stock with its physical count within a session.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model InventoryCountLine {
   // Identity, parent count session and inventory target
   id                       String                @id @default(cuid())
@@ -294,6 +312,8 @@ model InventoryCountLine {
   @@index([sessionId])
   @@index([productId])
   @@index([supplyId])
+
+  @@ignore
 }
 
 /// Standardized units used for inventory quantities and conversions.

@@ -1,9 +1,6 @@
-import { PERMISSIONS } from "@/lib/auth/permissions";
-import { advancedReportResponse } from "@/lib/reports/advanced-api";
-export const dynamic = "force-dynamic";
-export const GET = (request: Request) =>
-  advancedReportResponse(
-    request,
-    "suppliers",
-    PERMISSIONS.REPORT_SUPPLIER_VIEW,
-  );
+// FROZEN (PR #214): endpoint deliberately disabled; original implementation is in docs/frozen-code.
+import { NextResponse } from "next/server";
+
+export async function GET() {
+  return NextResponse.json({ error: "Supplier features are temporarily paused." }, { status: 410 });
+}

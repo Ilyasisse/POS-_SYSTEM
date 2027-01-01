@@ -1,10 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import Header from "@/components/admin/dashboard/Header";
 import Dashboard from "@/components/admin/dashboard/Dashboard";
-import SupplierPaymentsDue from "@/components/admin/dashboard/SupplierPaymentsDue";
+// FROZEN (PR #214): supplier obligations dashboard paused.
 
 import Status from "@/components/admin/dashboard/Status";
-import { summarizeSupplierBillsDue } from "@/lib/suppliers/supplier-bills";
 import {
   getBusinessDayRange,
   getReportingWeekRange,
@@ -41,7 +40,6 @@ export default async function AdminPage() {
     weekOrders,
     // Supply stock alerts for internal inventory.
     lowStockSupplies,
-    whatsappFailedRuns,
     // Latest orders used by Recent Activity.
     recentOrders,
     // Recently updated products used by Recent Activity.
@@ -50,8 +48,6 @@ export default async function AdminPage() {
     recentMovements,
     // New customer accounts created this week.
     newCustomers,
-    // Unsettled finalized-invoice bills due on or before tomorrow.
-    supplierBillsDue,
   ] = await Promise.all([
     prisma.category.count(),
     prisma.product.count(),
@@ -92,9 +88,10 @@ export default async function AdminPage() {
         },
       },
     }),
-    prisma.supplierOrderRun.count({
-      where: { status: "FAILED" },
-    }),
+    // FROZEN (PR #214): Scheduler queries paused.
+    //     prisma.supplierOrderRun.count({
+    //       where: { status: "FAILED" },
+    //     }),
     prisma.order.findMany({
       take: 3,
       orderBy: {
@@ -137,45 +134,47 @@ export default async function AdminPage() {
         },
       },
     }),
-    prisma.supplierBill.findMany({
-      where: {
-        status: { in: ["UNPAID", "PARTIAL"] },
-      },
-      select: {
-        id: true,
-        supplierId: true,
-        dueDate: true,
-        totalAmount: true,
-        paidAmount: true,
-        status: true,
-        supplier: { select: { name: true } },
-        installments: {
-          select: {
-            dueDate: true,
-            amount: true,
-            paidAmount: true,
-            status: true,
-          },
-        },
-      },
-      orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
-    }),
+    // FROZEN (PR #214): Supplier bill queries paused.
+    //     prisma.supplierBill.findMany({
+    //       where: {
+    //         status: { in: ["UNPAID", "PARTIAL"] },
+    //       },
+    //       select: {
+    //         id: true,
+    //         supplierId: true,
+    //         dueDate: true,
+    //         totalAmount: true,
+    //         paidAmount: true,
+    //         status: true,
+    //         supplier: { select: { name: true } },
+    //         installments: {
+    //           select: {
+    //             dueDate: true,
+    //             amount: true,
+    //             paidAmount: true,
+    //             status: true,
+    //           },
+    //         },
+    //       },
+    //       orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
+    //     }),
   ]);
 
-  const supplierDueSummary = summarizeSupplierBillsDue(
-    supplierBillsDue.map((bill) => ({
-      id: bill.id,
-      supplierId: bill.supplierId,
-      supplierName: bill.supplier.name,
-      dueDate: bill.dueDate,
-      totalAmount: bill.totalAmount,
-      paidAmount: bill.paidAmount,
-      status: bill.status,
-      installments: bill.installments,
-    })),
-    now,
-  );
-
+  // FROZEN (PR #214): Supplier bill summary paused.
+  //   const supplierDueSummary = summarizeSupplierBillsDue(
+  //     supplierBillsDue.map((bill) => ({
+  //       id: bill.id,
+  //       supplierId: bill.supplierId,
+  //       supplierName: bill.supplier.name,
+  //       dueDate: bill.dueDate,
+  //       totalAmount: bill.totalAmount,
+  //       paidAmount: bill.paidAmount,
+  //       status: bill.status,
+  //       installments: bill.installments,
+  //     })),
+  //     now,
+  //   );
+  //
   // Sums weekly order totals for the sales KPI.
   const totalSalesDecimal = sumMoney(weekOrders.map((order) => order.total));
   const totalSales = totalSalesDecimal.toNumber();
@@ -190,10 +189,7 @@ export default async function AdminPage() {
   // Builds seven chart points, one for each day in the current week.
   const chartPoints = Array.from({ length: 7 }, (_, index) => {
     // Defines the inclusive start for this chart day.
-    const dayStart = shiftRange(
-      { start: weekStart, end: weekStart },
-      index,
-    ).start;
+    const dayStart = shiftRange({ start: weekStart, end: weekStart }, index).start;
 
     // Defines the exclusive end for this chart day.
     const dayEnd = new Date(dayStart.getTime() + 22 * 60 * 60 * 1000);
@@ -223,13 +219,9 @@ export default async function AdminPage() {
         staffCount={staffCount}
       />
 
-      <SupplierPaymentsDue summary={supplierDueSummary} />
+      {/* FROZEN (PR #214): supplier payment summary paused. */}
 
-      <Dashboard
-        lowStockSupplies={lowStockSupplies}
-        whatsappFailedRuns={whatsappFailedRuns}
-        todayOrders={todayOrders}
-      />
+      <Dashboard lowStockSupplies={lowStockSupplies} todayOrders={todayOrders} />
 
       <Status
         recentOrders={recentOrders}

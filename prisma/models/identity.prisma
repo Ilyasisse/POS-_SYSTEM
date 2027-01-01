@@ -26,38 +26,38 @@ model Staff {
   shiftsSettled                       Shift[]                          @relation("ShiftSettledBy")
   waiterBalanceInitialization         WaiterBalanceInitialization?     @relation("WaiterBalanceOwner")
   waiterBalanceInitializationsCreated WaiterBalanceInitialization[]    @relation("WaiterBalanceCreatedBy")
-  supplierBillsSettled                SupplierBill[]                   @relation("SupplierBillSettledBy")
-  supplierPaymentsRecorded            SupplierPayment[]                @relation("SupplierPaymentRecordedBy")
-  supplierPaymentAllocationsApplied   SupplierPaymentAllocation[]      @relation("SupplierPaymentAllocationAppliedBy")
+  supplierBillsSettled                SupplierBill[]                   @relation("SupplierBillSettledBy") @ignore
+  supplierPaymentsRecorded            SupplierPayment[]                @relation("SupplierPaymentRecordedBy") @ignore
+  supplierPaymentAllocationsApplied   SupplierPaymentAllocation[]      @relation("SupplierPaymentAllocationAppliedBy") @ignore
   supplyPurchasesCreated              SupplyPurchase[]                 @relation("SupplyPurchaseCreatedBy")
   supplyCatalogItemsCreated           SupplyCatalogItem[]              @relation("SupplyCatalogItemCreatedBy")
   supplyDaysClosed                    SupplyDay[]                      @relation("SupplyDayClosedBy")
   supplyDaysReopened                  SupplyDay[]                      @relation("SupplyDayReopenedBy")
-  supplierPurchaseOrdersCreated       SupplierPurchaseOrder[]          @relation("SupplierPurchaseOrderCreatedBy")
-  supplierInvoicesCreated             SupplierInvoice[]                @relation("SupplierInvoiceCreatedBy")
-  supplierInvoicesFinalized           SupplierInvoice[]                @relation("SupplierInvoiceFinalizedBy")
-  supplierInvoicesVoided              SupplierInvoice[]                @relation("SupplierInvoiceVoidedBy")
-  supplierInvoiceRecurrencesCreated   SupplierInvoiceRecurrence[]      @relation("SupplierInvoiceRecurrenceCreatedBy")
-  supplierInvoiceRecurrencesPaused    SupplierInvoiceRecurrence[]      @relation("SupplierInvoiceRecurrencePausedBy")
+  supplierPurchaseOrdersCreated       SupplierPurchaseOrder[]          @relation("SupplierPurchaseOrderCreatedBy") @ignore
+  supplierInvoicesCreated             SupplierInvoice[]                @relation("SupplierInvoiceCreatedBy") @ignore
+  supplierInvoicesFinalized           SupplierInvoice[]                @relation("SupplierInvoiceFinalizedBy") @ignore
+  supplierInvoicesVoided              SupplierInvoice[]                @relation("SupplierInvoiceVoidedBy") @ignore
+  supplierInvoiceRecurrencesCreated   SupplierInvoiceRecurrence[]      @relation("SupplierInvoiceRecurrenceCreatedBy") @ignore
+  supplierInvoiceRecurrencesPaused    SupplierInvoiceRecurrence[]      @relation("SupplierInvoiceRecurrencePausedBy") @ignore
   dailyCashSalaryRatesCreated         DailySalaryRate[]                @relation("DailySalaryRateCreatedBy")
   dailyCashSalaryOverrides            DailyCashDay[]                   @relation("DailyCashSalaryOverriddenBy")
   dailyCashSalaryPayments             DailyCashDay[]                   @relation("DailyCashSalaryPaidBy")
   dailyCashFinalizations              DailyCashDay[]                   @relation("DailyCashFinalizedBy")
   dailyCashManualExpensesCreated      DailyCashManualExpense[]         @relation("DailyCashManualExpenseCreatedBy")
-  dailyCashSupplierPaymentsRecorded   DailyCashSupplierPayment[]       @relation("DailyCashSupplierPaymentRecordedBy")
-  supplierOrderSchedulesCreated       SupplierOrderSchedule[]          @relation("SupplierOrderScheduleCreatedBy")
-  supplierOrderScheduleRecipients     SupplierOrderScheduleRecipient[]
-  supplierOrderRunRecipients          SupplierOrderRunRecipient[]
+  dailyCashSupplierPaymentsRecorded   DailyCashSupplierPayment[]       @relation("DailyCashSupplierPaymentRecordedBy") @ignore
+  supplierOrderSchedulesCreated       SupplierOrderSchedule[]          @relation("SupplierOrderScheduleCreatedBy") @ignore
+  supplierOrderScheduleRecipients     SupplierOrderScheduleRecipient[] @ignore
+  supplierOrderRunRecipients          SupplierOrderRunRecipient[] @ignore
   cafeSettingsUpdated                 CafeSetting[]                    @relation("CafeSettingUpdatedBy")
   salesAdjustmentsCreated             SalesAdjustment[]                @relation("SalesAdjustmentActor")
   salesAdjustmentsApproved            SalesAdjustment[]                @relation("SalesAdjustmentApprover")
   productCostsChanged                 Product[]                        @relation("ProductStandardCostChangedBy")
   supplyCostsChanged                  InventorySupply[]                @relation("SupplyStandardCostChangedBy")
-  recipeVersionsCreated               RecipeVersion[]                  @relation("RecipeVersionCreatedBy")
+  recipeVersionsCreated               RecipeVersion[]                  @relation("RecipeVersionCreatedBy") @ignore
   stockEventsApproved                 StockEvent[]                     @relation("StockEventApprover")
-  inventoryCountsCreated              InventoryCountSession[]          @relation("InventoryCountCreatedBy")
-  inventoryCountsSubmitted            InventoryCountSession[]          @relation("InventoryCountSubmittedBy")
-  inventoryCountsApproved             InventoryCountSession[]          @relation("InventoryCountApprovedBy")
+  inventoryCountsCreated              InventoryCountSession[]          @relation("InventoryCountCreatedBy") @ignore
+  inventoryCountsSubmitted            InventoryCountSession[]          @relation("InventoryCountSubmittedBy") @ignore
+  inventoryCountsApproved             InventoryCountSession[]          @relation("InventoryCountApprovedBy") @ignore
   kitchenTargetsUpdated               KitchenPreparationTarget[]       @relation("KitchenTargetUpdatedBy")
   kitchenQualityEvents                KitchenQualityEvent[]            @relation("KitchenQualityActor")
   incidentsReported                   OperationalIncident[]            @relation("IncidentReporter")
@@ -84,7 +84,7 @@ model Staff {
   expensesRecorded                    ExpenseTransaction[]             @relation("ExpenseActor")
   expensesApproved                    ExpenseTransaction[]             @relation("ExpenseApprover")
   ownerWithdrawalsRecorded            OwnerWithdrawal[]                @relation("OwnerWithdrawalActor")
-  supplierReceivingsRecorded          SupplierReceiving[]              @relation("SupplierReceivingActor")
+  supplierReceivingsRecorded          SupplierReceiving[]              @relation("SupplierReceivingActor") @ignore
   customerFeedbackRecorded            CustomerFeedback[]               @relation("CustomerFeedbackActor")
   complaintsAssigned                  ComplaintCase[]                  @relation("ComplaintAssignee")
   complaintsResolved                  ComplaintCase[]                  @relation("ComplaintResolver")

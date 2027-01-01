@@ -13,7 +13,7 @@ import {
   ModifierSelectionError,
   validateModifierSelections,
 } from "@/lib/orders/modifier-selection-validation";
-import { selectEffectiveRecipe, snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
+import { snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
 
 type CustomerOrderItemModifierInput = {
   modifierId: string;
@@ -148,17 +148,18 @@ export async function POST(request: Request) {
           price: true,
           isOpenPrice: true,
           cost: true,
-          recipeVersions: {
-            where: { isActive: true },
-            select: {
-              id: true,
-              standardCost: true,
-              costCoverage: true,
-              effectiveFrom: true,
-              effectiveTo: true,
-              isActive: true,
-            },
-          },
+          // FROZEN (PR #214): Recipes are frozen; do not query ignored Prisma relation.
+          //           recipeVersions: {
+          //             where: { isActive: true },
+          //             select: {
+          //               id: true,
+          //               standardCost: true,
+          //               costCoverage: true,
+          //               effectiveFrom: true,
+          //               effectiveTo: true,
+          //               isActive: true,
+          //             },
+          //           },
           modifiers: {
             where: { modifierGroup: { isActive: true } },
             select: {
@@ -337,7 +338,8 @@ export async function POST(request: Request) {
         unitPrice,
         lineTotal,
         costSnapshot: snapshotInventoryCost(
-          selectEffectiveRecipe(product.recipeVersions, new Date()),
+          // FROZEN: use existing finished-product cost fallback.
+          null,
           product.cost,
         ),
         modifiers: selectedModifiers,

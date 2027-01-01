@@ -1,3 +1,5 @@
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierOrderSchedule {
   id                      String                           @id @default(cuid())
   name                    String
@@ -25,8 +27,12 @@ model SupplierOrderSchedule {
   @@index([isActive, nextInviteAt])
   @@index([supplierId, isActive])
   @@index([createdByUserId, createdAt])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierOrderScheduleRecipient {
   id         String                @id @default(cuid())
   scheduleId String
@@ -37,8 +43,12 @@ model SupplierOrderScheduleRecipient {
 
   @@unique([scheduleId, userId])
   @@index([userId])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierOrderRun {
   id                      String                          @id @default(cuid())
   scheduleId              String
@@ -67,8 +77,12 @@ model SupplierOrderRun {
   @@index([status, inviteAt])
   @@index([status, supplierSendAt])
   @@index([supplierId, createdAt])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierOrderRunRecipient {
   id             String                          @id @default(cuid())
   runId          String
@@ -91,8 +105,12 @@ model SupplierOrderRunRecipient {
   @@unique([runId, userId])
   @@index([runId, status])
   @@index([userId, createdAt])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierOrderResponseItem {
   id                    String                    @id @default(cuid())
   recipientId           String
@@ -105,8 +123,12 @@ model SupplierOrderResponseItem {
 
   @@unique([recipientId, supplierCatalogItemId])
   @@index([supplierCatalogItemId])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierOrderWhatsAppDelivery {
   id                     String                           @id @default(cuid())
   runId                  String
@@ -133,6 +155,8 @@ model SupplierOrderWhatsAppDelivery {
   @@index([runId, type, status])
   @@index([recipientId, createdAt])
   @@index([status, lastAttemptAt])
+
+  @@ignore
 }
 
 enum SupplierOrderRecurrenceUnit {

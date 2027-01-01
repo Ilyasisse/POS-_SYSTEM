@@ -1,0 +1,15 @@
+// FROZEN (PR #214): procurement, recipe and formal count features are paused to simplify inventory.
+// Restore this source only after re-enabling the models, reviewing schema compatibility, and testing. See docs/inventory/frozen-features.md.
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  isValidSupplierSlug,
+  normalizeSupplierSlug,
+} from "../../src/lib/suppliers/validation";
+
+test("normalizes supplier identity fields", () => {
+  assert.equal(normalizeSupplierSlug(" Fresh Beans Ltd. "), "fresh-beans-ltd");
+  assert.equal(isValidSupplierSlug("fresh-beans-ltd"), true);
+  assert.equal(isValidSupplierSlug("../fresh"), false);
+});

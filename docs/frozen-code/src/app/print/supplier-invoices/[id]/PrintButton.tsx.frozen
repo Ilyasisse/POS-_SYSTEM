@@ -1,0 +1,15 @@
+// FROZEN (PR #214): procurement, recipe and formal count features are paused to simplify inventory.
+// Restore this source only after re-enabling the models, reviewing schema compatibility, and testing. See docs/inventory/frozen-features.md.
+
+"use client";
+
+import { Printer } from "lucide-react";
+import { Button } from "@/components/ui/button";
+
+export default function PrintButton() {
+  return (
+    <Button type="button" onClick={() => window.print()}>
+      <Printer /> Print invoice
+    </Button>
+  );
+}

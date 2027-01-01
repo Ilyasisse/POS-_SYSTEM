@@ -68,6 +68,7 @@ const sources = {
         findMany: async () => [],
       },
       table: {findFirst: async () => ({id:"table-1",name:"Table 1"})},
+      cafeSetting: {findUnique: async () => null},
       customerCheckout: {
         findUnique: async () => null,
         create: async ({data}) => ({id:"checkout-1",status:"PENDING",...record("checkout",data)}),

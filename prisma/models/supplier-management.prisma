@@ -1,3 +1,5 @@
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model Supplier {
   id             String                      @id @default(cuid())
   name           String
@@ -19,8 +21,12 @@ model Supplier {
   orderRuns      SupplierOrderRun[]
 
   @@index([isActive, name])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierReceiving {
   id                String                  @id @default(cuid())
   purchaseOrderId   String                  @unique
@@ -35,8 +41,12 @@ model SupplierReceiving {
   purchaseOrder     SupplierPurchaseOrder   @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   receivedBy        Staff                   @relation("SupplierReceivingActor", fields: [receivedByUserId], references: [id], onDelete: Restrict)
   items             SupplierReceivingItem[]
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierReceivingItem {
   id                  String                    @id @default(cuid())
   receivingId         String
@@ -48,8 +58,12 @@ model SupplierReceivingItem {
   purchaseOrderItem   SupplierPurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Restrict)
 
   @@unique([receivingId, purchaseOrderItemId])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierBill {
   id              String                       @id @default(cuid())
   supplierId      String
@@ -72,8 +86,12 @@ model SupplierBill {
   @@index([supplierId, createdAt])
   @@index([status, createdAt])
   @@index([status, dueDate])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierPayment {
   id               String                      @id @default(cuid())
   supplierId       String
@@ -90,10 +108,14 @@ model SupplierPayment {
 
   @@index([supplierId, paidAt])
   @@index([recordedByUserId, paidAt])
+
+  @@ignore
 }
 
 /// Applies part of one physical supplier payment to an invoice bill or installment.
 /// Any payment amount not represented by allocations is available supplier credit.
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierPaymentAllocation {
   id                String                      @id @default(cuid())
   supplierPaymentId String
@@ -112,8 +134,12 @@ model SupplierPaymentAllocation {
   @@index([billId, allocatedAt])
   @@index([installmentId])
   @@index([appliedByUserId, allocatedAt])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierCatalogItem {
   id                 String                          @id @default(cuid())
   supplierId         String
@@ -137,8 +163,12 @@ model SupplierCatalogItem {
   @@index([supplierId, isActive])
   @@index([productId])
   @@index([inventorySupplyId])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierPurchaseOrder {
   id                   String                      @id @default(cuid())
   orderNumber          Int                         @unique @default(autoincrement())
@@ -163,8 +193,12 @@ model SupplierPurchaseOrder {
   @@index([supplierId, status, expectedDeliveryDate])
   @@index([status, expectedDeliveryDate])
   @@index([createdByUserId, createdAt])
+
+  @@ignore
 }
 
+/// FROZEN (PR #214): retained for future procurement, recipe or formal count work.
+/// No active Prisma Client access; preserve database data and constraints. Reactivation: docs/inventory/frozen-features.md.
 model SupplierPurchaseOrderItem {
   id                    String                  @id @default(cuid())
   purchaseOrderId       String
@@ -181,6 +215,8 @@ model SupplierPurchaseOrderItem {
 
   @@unique([purchaseOrderId, supplierCatalogItemId])
   @@index([supplierCatalogItemId])
+
+  @@ignore
 }
 
 enum SupplierPaymentStatus {
