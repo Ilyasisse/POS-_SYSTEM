@@ -21,7 +21,7 @@ const reports = new Set<ExportReport>([
   "staff",
   "kitchen",
   "customers",
-  // FROZEN (PR #214): supplier export is unavailable.
+  // FROZEN (PR #214): "supplier" export is unavailable.
   "finance",
   "operations",
 ]);

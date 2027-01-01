@@ -7,6 +7,7 @@ import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { createKitchenTicketState } from "@/lib/kitchen/kitchen-tickets";
 import type { SelectedModifierLine } from "@/lib/types";
 import { snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
+// FROZEN (PR #214) selectEffectiveRecipe
 import { deductProductInventoryForSale, sendInventoryAlerts } from "@/lib/inventory/inventory";
 import { resolveTableCheckIdentity } from "@/lib/cashier/table-checks";
 import { resolveProductBasePrice } from "@/lib/catalog/open-price";
@@ -351,6 +352,7 @@ export async function POST(request: Request) {
         isOpenPrice: product.isOpenPrice,
         costSnapshot: snapshotInventoryCost(
           // FROZEN: use existing finished-product cost fallback.
+          // FROZEN (PR #214) selectEffectiveRecipe
           null,
           product.cost,
         ),

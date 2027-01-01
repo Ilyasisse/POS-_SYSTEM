@@ -14,6 +14,7 @@ import {
   validateModifierSelections,
 } from "@/lib/orders/modifier-selection-validation";
 import { snapshotInventoryCost } from "@/lib/inventory/inventory-domain";
+// FROZEN (PR #214) selectEffectiveRecipe
 
 type CustomerOrderItemModifierInput = {
   modifierId: string;
@@ -338,7 +339,8 @@ export async function POST(request: Request) {
         unitPrice,
         lineTotal,
         costSnapshot: snapshotInventoryCost(
-          // FROZEN: use existing finished-product cost fallback.
+          // FROZEN: use existing finished-product cost fallback
+          // selectEffectiveRecipe(product.recipeVersions, new Date()),.
           null,
           product.cost,
         ),
