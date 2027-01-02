@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -11,6 +11,7 @@ import {
   createSupplyPhotoKey,
   decodeSupplyPhotoHeader,
   isSupplyPhotoKey,
+  isSupplyPhotoVersion,
   supplyPhotoFilenameHeader,
   supplyPhotoIfMatch,
 } from "@/lib/inventory/supply-photo";
@@ -29,6 +30,30 @@ const photoHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Opt
 
 function errorResponse(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: photoHeaders });
+}
+
+// Only issue a short-lived capability after the existing user and cafeteria checks.
+function cloudflarePhotoUrl(supplyId: string, imageKey: string) {
+  const base = process.env.R2_SUPPLY_IMAGE_CDN_ORIGIN;
+  const secret = process.env.R2_SUPPLY_IMAGE_CDN_SECRET;
+  if (!base && !secret) return null; // Explicit rollback / local development.
+  if (!base || !secret || secret.length < 32) throw new Error("Incomplete inventory CDN configuration.");
+
+  const url = new URL(base);
+  if (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash || url.username || url.password)
+    throw new Error("Invalid inventory CDN origin.");
+  if (!/^[a-z0-9_-]{1,128}$/i.test(supplyId)) throw new Error("Invalid supply ID.");
+
+  const key = isSupplyPhotoVersion(imageKey) ? supplyId + "/" + imageKey + "/1200.webp" : imageKey;
+  const expires = Math.floor(Date.now() / 1000) + 300;
+  const signature = createHmac("sha256", secret)
+    .update(JSON.stringify(["inventory-photo-v1", key, expires]))
+    .digest("hex");
+  url.pathname = "/inventory-photo";
+  url.searchParams.set("key", key);
+  url.searchParams.set("expires", String(expires));
+  url.searchParams.set("sig", signature);
+  return url.toString();
 }
 
 async function findSupply(actorId: string, supplyId: string) {
@@ -60,6 +85,13 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     const supply = await findSupply(user.id, supplyId);
     // The URL version lets the UI refresh immediately. The database selects the current photo.
     if (isSupplyPhotoKey(supply.imageKey)) {
+      const redirect = cloudflarePhotoUrl(supplyId, supply.imageKey);
+      if (redirect) {
+        return new Response(null, {
+          status: 307,
+          headers: { ...photoHeaders, Location: redirect, "Referrer-Policy": "no-referrer" },
+        });
+      }
       const photo = await supplyPhotoStorage().read(
         supplyId,
         supply.imageKey,
