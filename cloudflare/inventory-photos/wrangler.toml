@@ -1,0 +1,9 @@
+name = "mashallah-inventory-photos"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "inventory-media.mashallahcafe.com", custom_domain = true }]
+
+[[r2_buckets]]
+binding = "INVENTORY_PHOTOS"
+bucket_name = "mashallah-cafe-inventory-photos"
