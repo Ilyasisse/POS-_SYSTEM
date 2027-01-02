@@ -12,6 +12,18 @@ Admins and managers can upload one readable image per supply. The server identif
 
 For an environment switching from Supabase Storage, copy and verify the `1200.webp` file for each active version at the same legacy R2 path before switching.
 
+## Cloudflare CDN delivery (private bucket)
+
+The Vercel GET endpoint still verifies the session, staff permissions, and cafeteria ownership. With the CDN settings enabled it returns a 307 with a five-minute signed URL instead of reading or streaming image bytes. The browser follows it directly to the Cloudflare Worker. The Worker validates the HMAC before looking in its edge cache, then reads the existing private R2 bucket on a miss. It caches immutable object paths for 60 seconds and returns private/no-store responses to browsers. Uploads, deletion, and DB references remain unchanged. An already issued URL is a bearer capability and can work until expiry; the Worker cannot instantly revoke it when a staff session ends. Recently deleted cached images may continue to work for up to the short cache TTL.
+
+### Deployment
+
+1. Verify `inventory-media.mashallahcafe.com` is an unused Cloudflare-managed hostname. Edit `cloudflare/inventory-photos/wrangler.toml` if necessary. Do not expose the bucket with r2.dev or a public R2 custom domain.
+2. From `cloudflare/inventory-photos`, deploy the Worker via the authenticated Cloudflare CLI (`npx wrangler deploy`). The config binds the existing production bucket and creates a Worker custom domain. The Workers Cache API requires the custom domain to actually cache responses.
+3. Generate a new random secret (at least 32 characters) in an approved secret manager. Set it as `INVENTORY_PHOTO_SECRET` using `npx wrangler secret put INVENTORY_PHOTO_SECRET`; never commit it. Use the same value in Vercel's server-only `R2_SUPPLY_IMAGE_CDN_SECRET` and set `R2_SUPPLY_IMAGE_CDN_ORIGIN=https://inventory-media.mashallahcafe.com`. Keep existing R2 variables for uploads and deletion. For preview, deploy a separate Worker with the preview bucket and a different hostname and secret; do not point preview at production.
+4. Before enabling Vercel settings, verify unsigned requests return 403 and the Worker has the intended R2 binding. Redeploy only after the Worker and secret are configured. Verify authenticated GET redirects to the custom hostname, returns the correct image, and repeated signed URLs for the same image show `X-Inventory-Cache: HIT` from the same Cloudflare location. Confirm admin and staff access, unauthorized access, photo replacement/removal and old legacy paths. Watch Vercel transfer and Cloudflare Worker/R2 metrics.
+5. Roll back by removing both CDN variables and redeploying; the original private Vercel delivery remains available. Never change the bucket to public as a workaround.
+
 ## Move existing R2 photos to the bucket root
 
 The app can read legacy `<supplyId>/<version>/1200.webp` objects and new root objects. Deploy that support before changing any references. For Fiin and Sonkor, use `Fiin--<version>.webp` and `Sonkor--<version>.webp` because the original upload names were discarded.
