@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
@@ -20,7 +20,7 @@ function compile(path) {
   );
 }
 
-function load(script, dependencies = {}) {
+function load(script, dependencies = {}, extraEnv = {}) {
   const exports = {};
   script.runInNewContext({
     exports,
@@ -37,6 +37,7 @@ function load(script, dependencies = {}) {
         R2_SUPPLY_IMAGE_BUCKET: "photos",
         R2_SUPPLY_IMAGE_ACCESS_KEY_ID: "test",
         R2_SUPPLY_IMAGE_SECRET_ACCESS_KEY: "test",
+        ...extraEnv,
       },
     },
     console: { error() {} },
@@ -49,7 +50,7 @@ const storageModule = compile("src/lib/inventory/supply-photo-storage.ts");
 const routeModule = compile("src/app/api/inventory/supplies/[supplyId]/photo/route.ts");
 const origin = "https://pos.example.test";
 
-function fixture(makeId = randomUUID) {
+function fixture(makeId = randomUUID, extraEnv = {}) {
   const objects = new Map();
   const reads = [];
   const session = { user: { id: "admin", isActive: true }, hasCafeteriaAccess: true };
@@ -114,7 +115,7 @@ function fixture(makeId = randomUUID) {
     "./supply-photo": keys,
   });
   const route = load(routeModule, {
-    "node:crypto": { randomUUID: makeId },
+    "node:crypto": { randomUUID: makeId, createHmac },
     "next/server": { NextResponse },
     "next/cache": { revalidatePath() {} },
     "@/lib/auth/current-user": { getCurrentUser: async () => session.user },
@@ -132,7 +133,7 @@ function fixture(makeId = randomUUID) {
     "@/lib/inventory/supply-photo": keys,
     "@/lib/inventory/supply-photo-storage": storage,
     "@/lib/prisma": { prisma: { $transaction: (callback) => callback(tx) } },
-  });
+  }, extraEnv);
 
   function request(method, supplyId, imageKey, file, ifNoneMatch) {
     const path = keys.supplyPhotoUrl(supplyId, method === "GET" ? imageKey : undefined);
@@ -366,4 +367,31 @@ test("validates access before reading private photo metadata", async () => {
   assert.equal(signedOut.headers.get("cache-control"), "private, no-store");
   assert.equal(signedOut.headers.get("etag"), null);
   assert.equal(f.reads.length, 0);
+});
+
+test("CDN mode signs a redirect without reading R2 and still verifies authorization", async () => {
+  const secret = "test-secret-for-inventory-cdn-00001";
+  const f = fixture(randomUUID, {
+    R2_SUPPLY_IMAGE_CDN_ORIGIN: "https://media.example.test",
+    R2_SUPPLY_IMAGE_CDN_SECRET: secret,
+  });
+  const key = randomUUID();
+  f.supplies.get("fiin").imageKey = key;
+  const result = await f.request("GET", "fiin", key);
+  assert.equal(result.status, 307);
+  assert.equal(result.headers.get("cache-control"), "private, no-store");
+  const location = new URL(result.headers.get("location"));
+  assert.equal(location.origin, "https://media.example.test");
+  assert.equal(location.pathname, "/inventory-photo");
+  const objectKey = "fiin/" + key + "/1200.webp";
+  assert.equal(location.searchParams.get("key"), objectKey);
+  const expires = Number(location.searchParams.get("expires"));
+  assert.ok(expires > Date.now() / 1000 && expires <= Date.now() / 1000 + 300);
+  assert.equal(location.searchParams.get("sig"), createHmac("sha256", secret)
+    .update(JSON.stringify(["inventory-photo-v1", objectKey, expires])).digest("hex"));
+  assert.equal(f.reads.length, 0);
+  f.session.hasCafeteriaAccess = false;
+  assert.equal((await f.request("GET", "fiin", key)).status, 404);
+  f.session.user = null;
+  assert.equal((await f.request("GET", "fiin", key)).status, 403);
 });
